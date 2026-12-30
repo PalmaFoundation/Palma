@@ -1,0 +1,24 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Mandatory transitive CVE pinning (CVE-2026-63569 BouncyCastle >= 2.7.0, CVE-2026-128145 Microsoft.Bcl.Cryptography >= 10.0.16) -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <_PalmaFrameworkRoot Condition="'$(InnvtFrameworkRoot)' != ''">$(InnvtFrameworkRoot)</_PalmaFrameworkRoot>
+    <_PalmaFrameworkRoot Condition="'$(_PalmaFrameworkRoot)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../../Framework'))</_PalmaFrameworkRoot>
+  </PropertyGroup>
+  <Import Project="$(_PalmaFrameworkRoot)/eng/Packages.props"
+          Condition="Exists('$(_PalmaFrameworkRoot)/eng/Packages.props')" />
+  <!-- Enforce minimum CVE-patched transitive pins in LocalSource & standalone OpenSource modes -->
+  <ItemGroup Condition="!Exists('$(_PalmaFrameworkRoot)/eng/Packages.props')">
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageVersion Include="Innvt.Framework.Contracts" Version="0.1.0-alpha.1" />
+    <PackageVersion Include="Innvt.Framework.Contracts.Crypto" Version="0.1.0-alpha.1" />
+  </ItemGroup>
+  <ItemGroup Condition="Exists('$(_PalmaFrameworkRoot)/eng/Packages.props')">
+    <PackageVersion Update="BouncyCastle.Cryptography" Version="2.7.0" />
+    <PackageVersion Update="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
+</Project>

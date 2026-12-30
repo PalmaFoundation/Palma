@@ -1,0 +1,113 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Palma.UI.Views.OralHistoryStudioView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="12" Margin="2,2,4,16">
+      <!-- Offline Oral History Studio Header (Figma D05 & M02 & S03 Elder Mode) -->
+      <Border Classes="palma-card-brass">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Spacing="3">
+              <TextBlock Text="OFFLINE ORAL HISTORY STUDIO · OMNILINGUAL-ASR-v2 + SARVAM-TRANSLATE"
+                         FontSize="10.5" FontWeight="Bold"
+                         Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+              <TextBlock Text="{Binding ActiveOralStory.Title}"
+                         FontSize="{Binding ActiveHeadingFontSize}" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Border Classes="palma-chip-teal"><TextBlock Text="[A] ORAL MEMORY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PalmaStoryTealBrush}" /></Border>
+              <Border Classes="palma-chip-verified"><TextBlock Text="AUDIO UNTOUCHED" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PalmaVerifiedBrush}" /></Border>
+            </StackPanel>
+          </Grid>
+
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="primary"
+                    Content="{Binding StoryRecordButtonLabel}"
+                    Command="{Binding ToggleStoryRecordingCommand}"
+                    MinHeight="44" Padding="18,10"
+                    AutomationProperties.Name="Record or Seal Oral History Offline" />
+            <Button Classes="subtle"
+                    Content="{Binding MotherTonguePlayLabel}"
+                    Command="{Binding ToggleMotherTonguePlaybackCommand}"
+                    MinHeight="44" Padding="16,10"
+                    AutomationProperties.Name="Play or Pause Svara-TTS Mother Tongue Playback" />
+          </StackPanel>
+          <TextBlock Text="{Binding OralStudioStatus}" FontSize="11.5" Opacity="0.80" TextWrapping="Wrap" />
+        </StackPanel>
+      </Border>
+
+      <!-- Side-by-Side Bilingual Transcript + Heirloom Photo & Migration Strip -->
+      <Grid ColumnDefinitions="1.6*,*" ColumnSpacing="12">
+        <Border Grid.Column="0" Classes="palma-card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Text="Bilingual Transcript &amp; Live Translation (100% Local)" FontSize="15" FontWeight="SemiBold" />
+              <Border Grid.Column="1" Classes="palma-chip-teal">
+                <TextBlock Text="MALAYALAM → ENGLISH" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PalmaStoryTealBrush}" />
+              </Border>
+            </Grid>
+
+            <Border Classes="palma-card-brass">
+              <StackPanel Spacing="5">
+                <TextBlock Text="00:42 – 01:55 · ORIGINAL MALAYALAM (OMNILINGUAL-ASR-v2)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="മഴക്കാലത്ത് നടുമുറ്റത്ത് വിളക്ക് കൊളുത്തുമ്പോൾ എല്ലാവരും ഒരുമിച്ച് ഇരുന്ന് മുത്തശ്ശിയുടെ കഥകൾ കേൾക്കുമായിരുന്നു. ഓണത്തിന് നാലുകെട്ടിലെ അടപ്രഥമൻ തയ്യാറാക്കാൻ രാവിലെ അഞ്ചു മണിക്ക് ഉണരുമായിരുന്നു."
+                           FontSize="{Binding ActiveBodyFontSize}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-teal">
+              <StackPanel Spacing="5">
+                <TextBlock Text="ENGLISH TRANSLATION (SARVAM-TRANSLATE · FOR DIASPORA GRANDCHILDREN)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaStoryTealBrush}" />
+                <TextBlock Text="“During the monsoon, when the brass Nilavilakku lamp was lit in the central courtyard, everyone gathered together to listen to grandmother’s stories. On Onam morning, we woke at five to prepare the family Ada Pradhaman.”"
+                           FontSize="{Binding ActiveBodyFontSize}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-player">
+              <StackPanel Spacing="4">
+                <TextBlock Text="ANCESTRAL ROOTS &amp; MIGRATION MAP (OFFLINE VECTOR SCHEMATIC)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="Palakkad (1890) → Thrissur Nalukettu (1934) → Kochi (1972) → Toronto (2008)" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding ActiveOralStory.OralDateDiscrepancyNote}" FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="palma-card">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Heirloom Photos &amp; Archival OCR" FontSize="15" FontWeight="SemiBold" />
+
+            <Border Classes="palma-card-compact">
+              <StackPanel Spacing="6">
+                <TextBlock Text="1968 ONAM COURTYARD PORTRAIT (MANUAL PINS)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Border Classes="palma-chip-maroon"><TextBlock Text="1 · Valyachan Raghavan" FontSize="11" Foreground="{DynamicResource PalmaAccentCardTextBrush}" /></Border>
+                  <Border Classes="palma-chip-brass"><TextBlock Text="2 · Ammamma Devaki" FontSize="11" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" /></Border>
+                </StackPanel>
+                <TextBlock Text="● Zero biometric face recognition · EXIF GPS auto-stripped" FontSize="11.5" Foreground="{DynamicResource PalmaVerifiedBrush}" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-brass">
+              <StackPanel Spacing="6">
+                <TextBlock Text="HANDWRITTEN LETTER OCR (PATRAM1.5)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="1948 Thrissur Deed scanned offline. Review extracted Malayalam &amp; English spans before promoting to verified Ring [T]."
+                           FontSize="12" Opacity="0.84" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-teal">
+              <StackPanel Spacing="4">
+                <TextBlock Text="RTL URDU KEEPSAKE READY (S03)" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaStoryTealBrush}" />
+                <TextBlock Text="پالما · خاندانی شجرہ اور زبانی یادیں — مصدقہ ریکارڈ [T] اور زبانی یادداشت [A]"
+                           FontSize="13.5" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

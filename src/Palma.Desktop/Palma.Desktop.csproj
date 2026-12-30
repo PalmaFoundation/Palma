@@ -1,0 +1,31 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>Palma.Desktop</RootNamespace>
+    <AssemblyName>Palma.Desktop</AssemblyName>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">osx-arm64</RuntimeIdentifier>
+    <ApplicationId>com.palma.app</ApplicationId>
+    <AppHostDotNetSearch>AppLocal</AppHostDotNetSearch>
+  </PropertyGroup>
+  <!-- Owned SQLCipher native targets are strictly enforced for every standard build.
+       Only explicit macOS cross-host staging (PalmaCrossHostManagedStageOnly=true) defers
+       Windows/Linux native SQLCipher until Framework supplies admitted Windows/Linux producer runs. -->
+  <Import Project="$(InnvtFrameworkRoot)/eng/SqlCipher.Native.targets"
+          Condition="'$(PalmaCrossHostManagedStageOnly)' != 'true'" />
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Palma.Core/Palma.Core.csproj" />
+    <ProjectReference Include="../Palma.Infrastructure/Palma.Infrastructure.csproj" />
+    <ProjectReference Include="../Palma.UI/Palma.UI.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Avalonia/Innvt.Framework.Avalonia.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Avalonia.Desktop/Innvt.Framework.Avalonia.Desktop.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../../../LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../../THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

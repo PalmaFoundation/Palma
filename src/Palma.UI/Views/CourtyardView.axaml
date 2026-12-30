@@ -1,0 +1,170 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="CourtyardRoot"
+             x:Class="Palma.UI.Views.CourtyardView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="12" Margin="2,2,4,16">
+      <!-- Heritage Nilavilakku Maroon + Antique Brass Hero Card (Figma D01/D02) -->
+      <Border Classes="palma-card" Padding="0" ClipToBounds="True">
+        <StackPanel Spacing="0">
+          <Grid ColumnDefinitions="*,*,*" Height="3">
+            <Border Grid.Column="0" Background="{DynamicResource InnvtAccentBrush}" />
+            <Border Grid.Column="1" Background="{DynamicResource InnvtBrandSecondaryBrush}" />
+            <Border Grid.Column="2" Background="{DynamicResource PalmaStoryTealBrush}" />
+          </Grid>
+          <StackPanel Spacing="8" Margin="20,16,20,16">
+            <TextBlock Text="PRIVATE FAMILY COURTYARD · 100% OFFLINE AES-256 VAULT · പാൽമ"
+                       FontSize="10.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock Text="Connecting Generations. Uniting Families."
+                         FontSize="{Binding ActiveHeadingFontSize}" FontWeight="SemiBold" TextWrapping="Wrap" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                          IsVisible="{Binding !IsCompactViewport}">
+                <Border Classes="palma-chip-maroon"><TextBlock Text="EN" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" /></Border>
+                <Border Classes="palma-chip-brass"><TextBlock Text="മലയാളം" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" /></Border>
+                <Border Classes="palma-chip"><TextBlock Text="हिन्दी" FontSize="11" /></Border>
+                <Border Classes="palma-chip"><TextBlock Text="தமிழ்" FontSize="11" /></Border>
+                <Border Classes="palma-chip"><TextBlock Text="+19 Indic" FontSize="11" Opacity="0.78" /></Border>
+              </StackPanel>
+            </Grid>
+            <TextBlock Text="Map multi-generational Indian &amp; global roots, record elders’ voices offline across 22 Scheduled languages, and coordinate family gatherings privately."
+                       FontSize="{Binding ActiveBodyFontSize}" Opacity="0.84" TextWrapping="Wrap" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- 4 Quick Action Cards (Desktop) -->
+      <UniformGrid Columns="4" ColumnSpacing="10" RowSpacing="10" IsVisible="{Binding !IsCompactViewport}">
+        <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Command="{Binding OpenTreeCommand}">
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="4">
+              <TextBlock Text="P0.04.1 · Dual-Lineage" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+              <TextBlock Text="Explore Family Tree" FontSize="13.5" FontWeight="SemiBold" />
+              <TextBlock Text="4 generations · Matrilineal &amp; Patrilineal paths &amp; GEDCOM 7.0." FontSize="11.5" Opacity="0.80" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </Button>
+        <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Command="{Binding OpenStoriesCommand}">
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="4">
+              <TextBlock Text="P0.04.2 · Offline Voice" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+              <TextBlock Text="Record Oral History" FontSize="13.5" FontWeight="SemiBold" />
+              <TextBlock Text="Omnilingual-ASR-v2 + Sarvam 22-language translation." FontSize="11.5" Opacity="0.80" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </Button>
+        <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Command="{Binding OpenGatheringsCommand}">
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="4">
+              <TextBlock Text="P0.04.3 · Reunion Bridge" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource PalmaStoryTealBrush}" />
+              <TextBlock Text="Onam Reunion 2026" FontSize="13.5" FontWeight="SemiBold" />
+              <TextBlock Text="64 RSVPs across 4 branches · Elder care &amp; story booth." FontSize="11.5" Opacity="0.80" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </Button>
+        <Button Classes="subtle" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="0" Command="{Binding OpenRedactionSheetCommand}">
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="4">
+              <TextBlock Text="P0.04.5 · Privacy First" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource PalmaVerifiedBrush}" />
+              <TextBlock Text="Keepsake &amp; Export" FontSize="13.5" FontWeight="SemiBold" />
+              <TextBlock Text="Privacy-scrubbed Family Book &amp; portable GEDCOM 7.0." FontSize="11.5" Opacity="0.80" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </Button>
+      </UniformGrid>
+
+      <!-- Main Split: Recent Family Memories + MemKernel U>T>A Family Trust -->
+      <Grid ColumnDefinitions="1.7*,*" ColumnSpacing="12">
+        <Border Grid.Column="0" Grid.ColumnSpan="{Binding CompactFeedColumnSpan}" Classes="palma-card">
+          <StackPanel Spacing="10">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBlock Text="Recent Family Memories &amp; Milestones (Local Vault)"
+                         FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+              <Border Grid.Column="1" Classes="palma-chip-verified" VerticalAlignment="Top">
+                <TextBlock Text="{Binding OfflineVaultBadge}" FontSize="10" FontWeight="SemiBold"
+                           Foreground="{DynamicResource PalmaVerifiedBrush}" />
+              </Border>
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding RecentMemories}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="palma-card-compact" Margin="0,0,0,8">
+                    <StackPanel Spacing="5">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                          <Border Classes="palma-chip-brass" Margin="0,0,6,2">
+                            <TextBlock Text="{Binding PrimaryBadge}" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                          </Border>
+                          <Border Classes="palma-chip-teal" Margin="0,0,6,2">
+                            <TextBlock Text="{Binding TrustBadge}" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource PalmaStoryTealBrush}" />
+                          </Border>
+                        </WrapPanel>
+                        <TextBlock Grid.Column="1" Text="{Binding MetaRight}" FontSize="11" Opacity="0.68"
+                                   VerticalAlignment="Center" TextAlignment="Right"
+                                   IsVisible="{Binding !#CourtyardRoot.DataContext.IsCompactViewport}" />
+                      </Grid>
+                      <TextBlock Text="{Binding MetaRight}" FontSize="11" Opacity="0.68" TextWrapping="Wrap"
+                                 IsVisible="{Binding #CourtyardRoot.DataContext.IsCompactViewport}" />
+                      <TextBlock Text="{Binding Title}" FontSize="13.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Subtitle}" FontSize="12" Opacity="0.80" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="palma-card" IsVisible="{Binding !IsCompactViewport}">
+          <StackPanel Spacing="10">
+            <TextBlock Text="MemKernel U &gt; T &gt; A Family Trust" FontSize="15" FontWeight="SemiBold" />
+            <TextBlock Text="Living-relative privacy locks [U] and verified vital records [T] stay isolated so anecdotal oral stories [A] enrich heritage without overwriting confirmed history."
+                       FontSize="12" Opacity="0.80" TextWrapping="Wrap" />
+
+            <Border Classes="palma-card-maroon">
+              <StackPanel Spacing="3">
+                <TextBlock Text="[U] PRIVACY LOCK" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+                <TextBlock Text="Living-Relative Consent Ledger" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="32 confirmed · 4 minors guardian-locked · 2 redacted" FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-brass">
+              <StackPanel Spacing="3">
+                <TextBlock Text="[T] VERIFIED VITAL" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="Verified Civil &amp; Vital Records" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="14 certificates · 6 ancestral deeds · GEDCOM 7.0" FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-teal">
+              <StackPanel Spacing="3">
+                <TextBlock Text="[A] ORAL MEMORY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PalmaStoryTealBrush}" />
+                <TextBlock Text="Preserved Oral Stories &amp; Folklore" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="19 voice stories · 7 heirloom recipes · 4 languages" FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="palma-card-player">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Oral Story · Ammamma Devaki" FontSize="12.5" FontWeight="SemiBold" />
+                  <TextBlock Grid.Column="1" Text="Svara-TTS · 1.0x" FontSize="11" FontWeight="SemiBold"
+                             Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                </Grid>
+                <ProgressBar Value="42" Minimum="0" Maximum="100" Height="5" Foreground="{DynamicResource InnvtAccentBrush}" />
+                <TextBlock Text="01:42 / 04:18 · Malayalam Voice + Live EN Subtitles" FontSize="11" Opacity="0.80" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

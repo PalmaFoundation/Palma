@@ -1,0 +1,51 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Palma.UI.Views.WelcomeView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <Border Classes="palma-card" Margin="8,8,8,16">
+      <StackPanel Spacing="14">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel Spacing="4">
+            <TextBlock Text="WELCOME TO PALMA · 100% LOCAL-FIRST AES-256 FAMILY VAULT"
+                       FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+            <TextBlock Text="Choose Your Family Language, Kinship Pack &amp; Elder Comfort Mode"
+                       FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+          </StackPanel>
+          <Border Grid.Column="1" Classes="palma-chip-verified" VerticalAlignment="Center">
+            <TextBlock Text="OFFLINE READY · 0 CLOUD" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaVerifiedBrush}" />
+          </Border>
+        </Grid>
+
+        <Border Classes="palma-card-maroon">
+          <TextBlock Text="[U] Living-Relative Privacy Pledge: Your tree, elders’ voice recordings, and heirloom photos remain encrypted on your device. Living relatives require explicit consent; verified civil dates [T] stay isolated from oral memories [A]."
+                     FontSize="12.5" TextWrapping="Wrap" />
+        </Border>
+
+        <ItemsControl ItemsSource="{Binding AvailableLanguages}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate>
+              <Border Classes="palma-card-compact" Margin="0,0,8,8" MinWidth="152">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="{Binding NativeName}" FontSize="14" FontWeight="SemiBold" />
+                  <TextBlock Text="{Binding Name}" FontSize="11" Opacity="0.72" />
+                </StackPanel>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <Button Classes="subtle" Content="{Binding ElderModeLabel}" Command="{Binding ToggleElderModeCommand}" />
+          <Button Classes="primary" Content="Enter Family Courtyard →" Command="{Binding EnterCourtyardCommand}" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </ScrollViewer>
+</UserControl>

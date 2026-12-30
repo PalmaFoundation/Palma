@@ -1,0 +1,28 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Palma.Infrastructure</RootNamespace>
+    <AssemblyName>Palma.Infrastructure</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" />
+    <PackageReference Include="SQLitePCLRaw.core" />
+    <PackageReference Include="SQLitePCLRaw.provider.dynamic_cdecl" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Palma.Core/Palma.Core.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Contracts.Crypto/Innvt.Framework.Contracts.Crypto.csproj"
+                      Condition="'$(InnvtFrameworkMode)' == 'LocalSource'" />
+    <PackageReference Include="Innvt.Framework.Contracts.Crypto"
+                      Condition="'$(InnvtFrameworkMode)' != 'LocalSource'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(InnvtFrameworkMode)' == 'LocalSource'">
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Abstractions/Innvt.Framework.Abstractions.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Core/Innvt.Framework.Core.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.AI.Abstractions/Innvt.Framework.AI.Abstractions.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.AI.Ava/Innvt.Framework.AI.Ava.csproj" />
+  </ItemGroup>
+</Project>

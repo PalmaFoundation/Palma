@@ -1,0 +1,97 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Styles xmlns="https://github.com/avaloniaui">
+  <!-- Unified Spatial Glassmorphism v3 Heritage Cards & 6px Architectural Badges -->
+  <Style Selector="Border.palma-card">
+    <Setter Property="Background" Value="{DynamicResource PalmaCardFillBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="16" />
+  </Style>
+  <Style Selector="Border.palma-card-compact">
+    <Setter Property="Background" Value="{DynamicResource PalmaCardElevatedBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="12" />
+  </Style>
+  <Style Selector="Border.palma-card-maroon">
+    <Setter Property="Background" Value="{DynamicResource InnvtAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.palma-card-brass">
+    <Setter Property="Background" Value="{DynamicResource InnvtBrandSecondarySoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtBrandSecondaryBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.palma-card-teal">
+    <Setter Property="Background" Value="{DynamicResource PalmaStoryTealSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaStoryTealBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.palma-card-player">
+    <Setter Property="Background" Value="{DynamicResource PalmaPlayerSurfaceBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtBrandSecondaryBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="14" />
+  </Style>
+  <Style Selector="Border.palma-chip">
+    <Setter Property="Background" Value="{DynamicResource PalmaSubtleChipBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaCardStrokeBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.palma-chip-maroon">
+    <Setter Property="Background" Value="{DynamicResource InnvtAccentSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.palma-chip-brass">
+    <Setter Property="Background" Value="{DynamicResource InnvtBrandSecondarySoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtBrandSecondaryBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.palma-chip-teal">
+    <Setter Property="Background" Value="{DynamicResource PalmaStoryTealSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaStoryTealBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.palma-chip-verified">
+    <Setter Property="Background" Value="{DynamicResource PalmaVerifiedSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaVerifiedBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.palma-chip-warning">
+    <Setter Property="Background" Value="{DynamicResource PalmaWarningSoftBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource PalmaWarningBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="8,3" />
+  </Style>
+  <Style Selector="Border.palma-popover">
+    <Setter Property="Background" Value="{DynamicResource PalmaPopoverGlassBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource InnvtAccentBorderBrush}" />
+    <Setter Property="BorderThickness" Value="1.2" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Padding" Value="18" />
+    <Setter Property="BoxShadow" Value="{DynamicResource InnvtCardShadow}" />
+  </Style>
+</Styles>

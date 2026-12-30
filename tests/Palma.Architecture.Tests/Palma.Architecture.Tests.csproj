@@ -1,0 +1,18 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Palma.Architecture.Tests</RootNamespace>
+    <AssemblyName>Palma.Architecture.Tests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Palma.Core/Palma.Core.csproj" />
+    <ProjectReference Include="../../src/Palma.Infrastructure/Palma.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Palma.UI/Palma.UI.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Core/Innvt.Framework.Core.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

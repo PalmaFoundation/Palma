@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Palma.Core/Palma.Core.csproj" />
+    <Project Path="src/Palma.Infrastructure/Palma.Infrastructure.csproj" />
+    <Project Path="src/Palma.UI/Palma.UI.csproj" />
+    <Project Path="src/Palma.Desktop/Palma.Desktop.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Palma.Architecture.Tests/Palma.Architecture.Tests.csproj" />
+    <Project Path="tests/Palma.Core.Tests/Palma.Core.Tests.csproj" />
+    <Project Path="tests/Palma.UI.Tests/Palma.UI.Tests.csproj" />
+  </Folder>
+</Solution>

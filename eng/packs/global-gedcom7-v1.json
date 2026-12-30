@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "kinship-pack.schema.v1",
+  "packId": "global-gedcom7-v1",
+  "displayName": "Global Family Heritage & GEDCOM 7.0 Standard",
+  "lineageModes": ["dual_bilateral", "matrilineal_ancestral", "patrilineal", "blended"],
+  "defaultFestivals": ["New Year", "Family Reunion Day", "Thanksgiving", "Christmas", "Lunar New Year", "Eid", "Diwali"],
+  "languages": [
+    { "code": "en-US", "name": "English (Global)", "nativeName": "English", "isRtl": false, "script": "Latin" },
+    { "code": "fr-FR", "name": "French", "nativeName": "Français", "isRtl": false, "script": "Latin" },
+    { "code": "es-ES", "name": "Spanish", "nativeName": "Español", "isRtl": false, "script": "Latin" },
+    { "code": "ar-SA", "name": "Arabic", "nativeName": "العربية", "isRtl": true, "script": "Arabic" }
+  ],
+  "kinshipRules": {
+    "en-US": {
+      "M": { "native": "Mother", "roman": "Mother", "english": "Mother" },
+      "F": { "native": "Father", "roman": "Father", "english": "Father" },
+      "M.M": { "native": "Maternal Grandmother", "roman": "Grandmother", "english": "Maternal Grandmother" },
+      "M.F": { "native": "Maternal Grandfather", "roman": "Grandfather", "english": "Maternal Grandfather" },
+      "F.M": { "native": "Paternal Grandmother", "roman": "Grandmother", "english": "Paternal Grandmother" },
+      "F.F": { "native": "Paternal Grandfather", "roman": "Grandfather", "english": "Paternal Grandfather" },
+      "M.B+": { "native": "Maternal Uncle", "roman": "Uncle", "english": "Maternal Elder Uncle" },
+      "M.B": { "native": "Maternal Uncle", "roman": "Uncle", "english": "Maternal Uncle" },
+      "F.B+": { "native": "Paternal Uncle", "roman": "Uncle", "english": "Paternal Elder Uncle" },
+      "F.B-": { "native": "Paternal Uncle", "roman": "Uncle", "english": "Paternal Younger Uncle" },
+      "B+": { "native": "Older Brother", "roman": "Older Brother", "english": "Older Brother" },
+      "B-": { "native": "Younger Brother", "roman": "Younger Brother", "english": "Younger Brother" },
+      "S": { "native": "Son", "roman": "Son", "english": "Son" },
+      "D": { "native": "Daughter", "roman": "Daughter", "english": "Daughter" },
+      "D.ADOPT": { "native": "Adoptive Daughter", "roman": "Adoptive Daughter", "english": "Adoptive Daughter" },
+      "M.B.D": { "native": "First Cousin", "roman": "First Cousin", "english": "Maternal First Cousin" }
+    }
+  }
+}

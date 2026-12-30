@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.palma.app"
+          android:versionCode="1"
+          android:versionName="0.1.0">
+  <!-- Local offline oral-history recording only; zero mandatory cloud transmission. -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <application
+      android:label="Palma"
+      android:allowBackup="false"
+      android:fullBackupContent="false"
+      android:extractNativeLibs="false"
+      android:supportsRtl="true" />
+</manifest>

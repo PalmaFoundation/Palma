@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:Palma.UI.Views"
+        xmlns:vm="using:Palma.UI.ViewModels"
+        x:Class="Palma.Desktop.MainWindow"
+        x:DataType="vm:PalmaShellViewModel"
+        Title="Palma — Connecting Generations. Uniting Families."
+        Width="1280"
+        Height="800"
+        MinWidth="380"
+        MinHeight="600"
+        RequestedThemeVariant="{Binding ActiveTheme}">
+  <views:MainShellView />
+</Window>

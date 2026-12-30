@@ -1,0 +1,57 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-ios</TargetFramework>
+    <!-- Match AvaMobileFfi.xcframework minimum_os (16.0) while keeping admitted SQLCipher producer minimum (15.0). -->
+    <SupportedOSPlatformVersion>16.0</SupportedOSPlatformVersion>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">iossimulator-arm64</RuntimeIdentifier>
+    <RootNamespace>Palma.iOS</RootNamespace>
+    <AssemblyName>Palma.iOS</AssemblyName>
+    <ApplicationId>com.palma.app</ApplicationId>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <Nullable>enable</Nullable>
+    <TrimMode>copy</TrimMode>
+    <UseInterpreter>true</UseInterpreter>
+    <RunAOTCompilation Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">false</RunAOTCompilation>
+    <MtouchUseLlvm Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">false</MtouchUseLlvm>
+    <MtouchLink Condition="'$(RuntimeIdentifier)' == 'iossimulator-arm64'">None</MtouchLink>
+    <AotCompileMaxDegreeOfParallelism Condition="'$(AotCompileMaxDegreeOfParallelism)' == ''">1</AotCompileMaxDegreeOfParallelism>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);IL2104</WarningsNotAsErrors>
+    <InnvtPackageAvaIosNative>true</InnvtPackageAvaIosNative>
+    <InnvtSqlCipherIosMinimumVersion>15.0</InnvtSqlCipherIosMinimumVersion>
+    <InnvtSqlCipherNativeRoot>$(InnvtFrameworkRoot)/artifacts/native/sqlcipher/ios-simulator-commoncrypto-4.19.0-wave10-20261216-r1</InnvtSqlCipherNativeRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.iOS" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="SkiaSharp.NativeAssets.iOS" />
+    <PackageReference Include="SQLitePCLRaw.provider.internal" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Palma.UI/Palma.UI.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <TrimmerRootAssembly Include="$(AssemblyName);Palma.Core;Palma.Infrastructure;Palma.UI;Innvt.Framework.AI.Ava;Microsoft.Data.Sqlite" RootMode="All" />
+    <BundleResource Include="../../../../LICENSE" LogicalName="LICENSE" />
+    <BundleResource Include="../../../../THIRD_PARTY_NOTICES.md" LogicalName="THIRD_PARTY_NOTICES.md" />
+    <!-- Export all 11 Phase 20 MemKernel + Firecrawl C-ABI symbols as global T alongside Ava.Native.Mobile.targets' 8 core symbols (19/19 total). -->
+    <ReferenceNativeSymbol Include="ava_memkernel_open" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_memkernel_close" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_memkernel_upsert" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_memkernel_query" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_memkernel_snapshot" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_memkernel_build_brief" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_memkernel_ingest_report" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_firecrawl_scrape" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_firecrawl_crawl" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_firecrawl_map" SymbolType="Function" />
+    <ReferenceNativeSymbol Include="ava_firecrawl_extract_to_memkernel" SymbolType="Function" />
+  </ItemGroup>
+  <Import Project="$(InnvtFrameworkRoot)/eng/AppleToolchain.targets" />
+  <Import Project="$(InnvtFrameworkRoot)/eng/SqlCipher.Native.targets" />
+  <Import Project="$(InnvtFrameworkRoot)/eng/Ava.Native.Mobile.targets"
+          Condition="'$(_InnvtAvaMobileTargetsImported)' != 'true'" />
+</Project>

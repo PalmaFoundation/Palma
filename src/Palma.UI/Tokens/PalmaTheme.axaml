@@ -1,0 +1,85 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors.
+     Complements Innvt.Framework.Design/Themes/PalmaBrandTokens.axaml with
+     Heritage Nilavilakku Maroon & Antique Teak Glassmorphism backdrop & trust-ring surfaces. -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Dark">
+      <Color x:Key="InnvtAccentColor">#E05263</Color>
+      <Color x:Key="InnvtOnAccentColor">#190508</Color>
+      <SolidColorBrush x:Key="PalmaAccentCardTextBrush" Color="#F27A88" />
+      <SolidColorBrush x:Key="PalmaCardFillBrush" Color="#12FFF8F6" />
+      <SolidColorBrush x:Key="PalmaCardElevatedBrush" Color="#1AFFF8F6" />
+      <SolidColorBrush x:Key="PalmaCardStrokeBrush" Color="#1FFFF4F0" />
+      <SolidColorBrush x:Key="PalmaSubtleChipBrush" Color="#14FFF4F0" />
+      <SolidColorBrush x:Key="PalmaStoryTealBrush" Color="#5EEAD4" />
+      <SolidColorBrush x:Key="PalmaStoryTealSoftBrush" Color="#225EEAD4" />
+      <SolidColorBrush x:Key="PalmaStoryTealBorderBrush" Color="#555EEAD4" />
+      <SolidColorBrush x:Key="PalmaVerifiedBrush" Color="#34D399" />
+      <SolidColorBrush x:Key="PalmaVerifiedSoftBrush" Color="#2234D399" />
+      <SolidColorBrush x:Key="PalmaVerifiedBorderBrush" Color="#5534D399" />
+      <SolidColorBrush x:Key="PalmaWarningBrush" Color="#FBBF24" />
+      <SolidColorBrush x:Key="PalmaWarningSoftBrush" Color="#22FBBF24" />
+      <SolidColorBrush x:Key="PalmaWarningBorderBrush" Color="#52FBBF24" />
+      <SolidColorBrush x:Key="PalmaAlertBrush" Color="#FB7185" />
+      <SolidColorBrush x:Key="PalmaPlayerSurfaceBrush" Color="#E6271C17" />
+      <SolidColorBrush x:Key="PalmaPopoverGlassBrush" Color="#F2191113" />
+      <LinearGradientBrush x:Key="PalmaBackdropGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0.0" Color="#100B0C" />
+        <GradientStop Offset="0.5" Color="#171012" />
+        <GradientStop Offset="1.0" Color="#120C0E" />
+      </LinearGradientBrush>
+      <RadialGradientBrush x:Key="PalmaOrbMaroon" Center="14%,12%" GradientOrigin="14%,12%" RadiusX="44%" RadiusY="44%">
+        <GradientStop Offset="0.0" Color="#29E05263" />
+        <GradientStop Offset="1.0" Color="#00E05263" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="PalmaOrbBrass" Center="56%,10%" GradientOrigin="56%,10%" RadiusX="42%" RadiusY="42%">
+        <GradientStop Offset="0.0" Color="#24D4A373" />
+        <GradientStop Offset="1.0" Color="#00D4A373" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="PalmaOrbTeal" Center="86%,86%" GradientOrigin="86%,86%" RadiusX="42%" RadiusY="42%">
+        <GradientStop Offset="0.0" Color="#1C5EEAD4" />
+        <GradientStop Offset="1.0" Color="#005EEAD4" />
+      </RadialGradientBrush>
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Light">
+      <Color x:Key="InnvtAccentColor">#9B1D34</Color>
+      <Color x:Key="InnvtOnAccentColor">#FFFFFF</Color>
+      <SolidColorBrush x:Key="PalmaAccentCardTextBrush" Color="#9B1D34" />
+      <SolidColorBrush x:Key="PalmaCardFillBrush" Color="#D4FFFFFF" />
+      <SolidColorBrush x:Key="PalmaCardElevatedBrush" Color="#EEFFFFFF" />
+      <SolidColorBrush x:Key="PalmaCardStrokeBrush" Color="#1C1C1113" />
+      <SolidColorBrush x:Key="PalmaSubtleChipBrush" Color="#101C1113" />
+      <SolidColorBrush x:Key="PalmaStoryTealBrush" Color="#0F766E" />
+      <SolidColorBrush x:Key="PalmaStoryTealSoftBrush" Color="#1A0F766E" />
+      <SolidColorBrush x:Key="PalmaStoryTealBorderBrush" Color="#470F766E" />
+      <SolidColorBrush x:Key="PalmaVerifiedBrush" Color="#047857" />
+      <SolidColorBrush x:Key="PalmaVerifiedSoftBrush" Color="#1A047857" />
+      <SolidColorBrush x:Key="PalmaVerifiedBorderBrush" Color="#47047857" />
+      <SolidColorBrush x:Key="PalmaWarningBrush" Color="#B45309" />
+      <SolidColorBrush x:Key="PalmaWarningSoftBrush" Color="#1AB45309" />
+      <SolidColorBrush x:Key="PalmaWarningBorderBrush" Color="#45B45309" />
+      <SolidColorBrush x:Key="PalmaAlertBrush" Color="#BE123C" />
+      <SolidColorBrush x:Key="PalmaPlayerSurfaceBrush" Color="#FFF6ECE4" />
+      <SolidColorBrush x:Key="PalmaPopoverGlassBrush" Color="#F7FFFFFF" />
+      <LinearGradientBrush x:Key="PalmaBackdropGradient" StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0.0" Color="#FAF7F5" />
+        <GradientStop Offset="0.5" Color="#FBF6F3" />
+        <GradientStop Offset="1.0" Color="#F5EFEA" />
+      </LinearGradientBrush>
+      <RadialGradientBrush x:Key="PalmaOrbMaroon" Center="14%,12%" GradientOrigin="14%,12%" RadiusX="44%" RadiusY="44%">
+        <GradientStop Offset="0.0" Color="#1D9B1D34" />
+        <GradientStop Offset="1.0" Color="#009B1D34" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="PalmaOrbBrass" Center="56%,10%" GradientOrigin="56%,10%" RadiusX="42%" RadiusY="42%">
+        <GradientStop Offset="0.0" Color="#1A7A532E" />
+        <GradientStop Offset="1.0" Color="#007A532E" />
+      </RadialGradientBrush>
+      <RadialGradientBrush x:Key="PalmaOrbTeal" Center="86%,86%" GradientOrigin="86%,86%" RadiusX="42%" RadiusY="42%">
+        <GradientStop Offset="0.0" Color="#150F766E" />
+        <GradientStop Offset="1.0" Color="#000F766E" />
+      </RadialGradientBrush>
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>

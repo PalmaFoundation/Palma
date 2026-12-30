@@ -1,0 +1,41 @@
+name: palma
+base: core24
+version: '0.1.0'
+summary: Connecting Generations. Uniting Families. Local-first family heritage vault.
+description: |
+  Palma (com.palma.app) maps multi-generational Indian & global family trees,
+  resolves regional kinship paths across all 22 Eighth Schedule Indian languages
+  plus English and global GEDCOM 7.0 schemas, records elders' oral histories offline,
+  and coordinates private family gatherings with explicit living-relative consent rings.
+  Powered locally by Ava Core + MemKernel (U > T > A) and AES-256 SQLCipher.
+
+grade: devel
+confinement: strict
+
+architectures:
+  - build-on: [amd64]
+    build-for: [amd64]
+  - build-on: [arm64]
+    build-for: [arm64]
+
+apps:
+  palma:
+    command: bin/Palma.Desktop
+    extensions: [gnome]
+    plugs:
+      - desktop
+      - desktop-legacy
+      - wayland
+      - x11
+      - opengl
+      - home
+      - network
+      - audio-playback
+      - audio-record
+
+parts:
+  palma-app:
+    plugin: dump
+    source: .artifacts-snap/publish-linux
+    organize:
+      '*': bin/

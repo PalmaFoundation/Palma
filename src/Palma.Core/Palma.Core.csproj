@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Palma.Core</RootNamespace>
+    <AssemblyName>Palma.Core</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../eng/packs/*.json" LogicalName="Palma.Core.Packs.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

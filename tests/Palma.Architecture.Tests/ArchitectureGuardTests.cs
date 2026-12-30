@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 Palma / Innvt contributors.
+
+using System.Security.Cryptography;
+using System.Text.Json;
+using Palma.UI.Tokens;
+
+namespace Palma.Architecture.Tests;
+
+/// <summary>
+/// Automated ecosystem governance &amp; boundary guard tests for Palma:
+/// 1. Strict ava-only naming (zero retired legacy identifiers);
+/// 2. Zero InnvtSpatialShell forks &amp; direct consumption of Framework PalmaBrandTokens.axaml;
+/// 3. Framework Wave 31 brands.palma token parity &amp; WCAG AA/AAA validation;
+/// 4. Wave 31 PublicSource.json, tokens.json &amp; libava_mobile_ffi.dylib SHA-256 lockstep verification;
+/// 5. Culture-pack separation &amp; zero biometric face-recognition dependencies in Domain.
+/// </summary>
+public sealed class ArchitectureGuardTests
+{
+    private static string ResolveAppRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Palma.slnx")))
+                return dir.FullName;
+            dir = dir.Parent;
+        }
+        throw new DirectoryNotFoundException("Could not locate Palma.slnx root directory.");
+    }
+
+    [Fact]
+    public void Zero_Retired_Legacy_Identifiers_In_App_Repository()
+    {
+        var appRoot = ResolveAppRoot();
+        var bannedA = new string(['j', 'o', 'v', 'i', 't', 'h']);
+        var bannedB = new string(['n', 'e', 'x', 'u', 's']);
+        var bannedC = new string(['t', 'h', 'a', 'r', 'a', 'v', 'a', 'd']);
+        var violations = new List<string>();
+
+        foreach (var file in Directory.EnumerateFiles(appRoot, "*.*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(appRoot, file);
+            if (rel.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+                rel.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase) ||
+                rel.StartsWith(".artifacts", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (rel.Contains(bannedA, StringComparison.OrdinalIgnoreCase) ||
+                rel.Contains(bannedB, StringComparison.OrdinalIgnoreCase) ||
+                rel.Contains(bannedC, StringComparison.OrdinalIgnoreCase))
+            {
+                violations.Add($"Path contains banned identifier: {rel}");
+            }
+
+            var ext = Path.GetExtension(file);
+            if (ext is ".cs" or ".axaml" or ".csproj" or ".props" or ".targets" or ".json" or ".slnx" or ".plist" or ".xml")
+            {
+                var content = File.ReadAllText(file);
+                if (content.Contains(bannedA, StringComparison.OrdinalIgnoreCase) ||
+                    content.Contains(bannedB, StringComparison.OrdinalIgnoreCase) ||
+                    content.Contains(bannedC, StringComparison.OrdinalIgnoreCase))
+                {
+                    violations.Add($"Content contains banned identifier: {rel}");
+                }
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    [Fact]
+    public void Zero_InnvtSpatialShell_Forks_And_Direct_Framework_Brand_Tokens_Used()
+    {
+        var appRoot = ResolveAppRoot();
+        var uiRoot = Path.Combine(appRoot, "src", "Palma.UI");
+        var appAxaml = File.ReadAllText(Path.Combine(uiRoot, "App.axaml"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(uiRoot, "Views", "MainShellView.axaml"));
+
+        Assert.Contains("avares://Innvt.Framework.Design/Themes/PalmaBrandTokens.axaml", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/InnvtSpatialShell.axaml", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtSpatialShell", mainShellAxaml, StringComparison.Ordinal);
+
+        // Zero local forks of InnvtSpatialShell anywhere under src/
+        var shellForks = Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*SpatialShell*.cs", SearchOption.AllDirectories)
+            .ToList();
+        Assert.Empty(shellForks);
+
+        // Zero Ava Rust source copying anywhere under Repositories/App
+        var rustFiles = Directory.EnumerateFiles(appRoot, "*.rs", SearchOption.AllDirectories).ToList();
+        Assert.Empty(rustFiles);
+    }
+
+    [Fact]
+    public void Framework_Design_Tokens_Registers_Exact_Palma_Heritage_Brand_And_Wcag_Passes()
+    {
+        var appRoot = ResolveAppRoot();
+        var frameworkTokensPath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "design", "tokens.json"));
+        Assert.True(File.Exists(frameworkTokensPath), $"Expected Framework tokens.json at {frameworkTokensPath}");
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(frameworkTokensPath));
+        var palma = doc.RootElement.GetProperty("brands").GetProperty("palma");
+
+        Assert.Equal("#9B1D34", palma.GetProperty("Accent").GetProperty("light").GetString());
+        Assert.Equal("#E05263", palma.GetProperty("Accent").GetProperty("dark").GetString());
+        Assert.Equal("#7E1428", palma.GetProperty("AccentHover").GetProperty("light").GetString());
+        Assert.Equal("#F27A88", palma.GetProperty("AccentHover").GetProperty("dark").GetString());
+        Assert.Equal("#FFFFFF", palma.GetProperty("OnAccent").GetProperty("light").GetString());
+        Assert.Equal("#190508", palma.GetProperty("OnAccent").GetProperty("dark").GetString());
+        Assert.Equal("#7A532E", palma.GetProperty("Secondary").GetProperty("light").GetString());
+        Assert.Equal("#D4A373", palma.GetProperty("Secondary").GetProperty("dark").GetString());
+        Assert.Equal("#FAF7F5", palma.GetProperty("Canvas").GetProperty("light").GetString());
+        Assert.Equal("#100B0C", palma.GetProperty("Canvas").GetProperty("dark").GetString());
+
+        var eval = PalmaDesignTokenBridge.EvaluateWcagOverlay();
+        Assert.True(
+            eval.IsValid,
+            $"Brand overlay WCAG evaluation failed: {eval.RefusalReason} (light={eval.LightContrastRatio:F2}, dark={eval.DarkContrastRatio:F2})");
+        Assert.True(eval.LightContrastRatio >= 7.0, $"Light Maroon contrast {eval.LightContrastRatio:F2} expected WCAG AAA >= 7.0:1");
+        Assert.True(eval.DarkContrastRatio >= 4.5, $"Dark Maroon contrast {eval.DarkContrastRatio:F2} below WCAG AA 4.5:1");
+    }
+
+    [Fact]
+    public void Framework_Wave31_PublicSource_Tokens_And_AvaDylib_Pins_Match_Sha256()
+    {
+        var appRoot = ResolveAppRoot();
+        var pinPath = Path.Combine(appRoot, "eng", "FrameworkPin.json");
+        var publicSourcePath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "eng", "PublicSource.json"));
+        var tokensPath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "design", "tokens.json"));
+        var avaDylibPath = Path.GetFullPath(Path.Combine(appRoot, "..", "..", "..", "Framework", "artifacts", "native", "ava", "osx-arm64", "libava_mobile_ffi.dylib"));
+
+        Assert.True(File.Exists(pinPath), $"Expected FrameworkPin.json at {pinPath}");
+        Assert.True(File.Exists(publicSourcePath), $"Expected Framework PublicSource.json at {publicSourcePath}");
+        Assert.True(File.Exists(tokensPath), $"Expected Framework tokens.json at {tokensPath}");
+        Assert.True(File.Exists(avaDylibPath), $"Expected Framework libava_mobile_ffi.dylib at {avaDylibPath}");
+
+        using var pinDoc = JsonDocument.Parse(File.ReadAllText(pinPath));
+        var pinnedPublicHash = pinDoc.RootElement.GetProperty("frameworkPublicSourceJsonSha256").GetString();
+        var pinnedTokensHash = pinDoc.RootElement.GetProperty("frameworkDesignTokensSha256").GetString();
+        var pinnedAvaHash = pinDoc.RootElement.GetProperty("avaNativeFfiOsxArm64Sha256").GetString();
+
+        var actualPublicHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(publicSourcePath))).ToLowerInvariant();
+        var actualTokensHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(tokensPath))).ToLowerInvariant();
+        var actualAvaHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(avaDylibPath))).ToLowerInvariant();
+
+        Assert.Equal(pinnedPublicHash, actualPublicHash);
+        Assert.Equal(pinnedTokensHash, actualTokensHash);
+        Assert.Equal(pinnedAvaHash, actualAvaHash);
+    }
+
+    [Fact]
+    public void Domain_Models_Contain_Zero_Hardcoded_Regional_Kinship_Strings_Or_Biometric_Face_Packages()
+    {
+        var appRoot = ResolveAppRoot();
+        var domainFile = Path.Combine(appRoot, "src", "Palma.Core", "Domain", "FamilyDomainModels.cs");
+        var domainText = File.ReadAllText(domainFile);
+
+        Assert.DoesNotContain("Valyachan", domainText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Ammamma", domainText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Thaimaman", domainText, StringComparison.OrdinalIgnoreCase);
+
+        foreach (var csproj in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.csproj", SearchOption.AllDirectories))
+        {
+            var xml = File.ReadAllText(csproj);
+            Assert.DoesNotContain("FaceRecognition", xml, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("InsightFace", xml, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Dlib", xml, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public void MacOS_Bundle_Identity_Is_Explicit_Palma_With_Zero_Legacy_Keychain_Calls()
+    {
+        var appRoot = ResolveAppRoot();
+        var directoryBuildProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Build.props"));
+        var appAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "App.axaml"));
+        var appAxamlCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "App.axaml.cs"));
+        var desktopCsproj = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "Palma.Desktop.csproj"));
+        var desktopProgram = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "Program.cs"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml"));
+        var infoPlist = File.ReadAllText(Path.Combine(appRoot, "packaging", "macos", "Info.plist"));
+
+        Assert.Contains("<InnvtApplicationDisplayName>Palma</InnvtApplicationDisplayName>", directoryBuildProps, StringComparison.Ordinal);
+        Assert.Contains("<InnvtEnforceAppIdentity>true</InnvtEnforceAppIdentity>", directoryBuildProps, StringComparison.Ordinal);
+        Assert.Contains("Name=\"Palma\"", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("InnvtApplicationConfigurator.Configure", appAxamlCs, StringComparison.Ordinal);
+        Assert.Contains("Innvt.Framework.Avalonia.Desktop.csproj", desktopCsproj, StringComparison.Ordinal);
+        Assert.Contains("InnvtDesktopBootstrap.StartDesktopLifetime", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("InnvtDesktopLifecycleCoordinator", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("DesktopShutdownDrainCoordinator", desktopProgram, StringComparison.Ordinal);
+        Assert.Contains("SearchCommand=\"{Binding ToggleQuickSearchCommand}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("ReserveMacOsTrafficLightInset=\"{Binding ReserveMacOsTrafficLightInset}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<key>CFBundleName</key>\n  <string>Palma</string>", infoPlist.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.Contains("<key>CFBundleDisplayName</key>\n  <string>Palma</string>", infoPlist.Replace("\r\n", "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.cs", SearchOption.AllDirectories))
+        {
+            var code = File.ReadAllText(file);
+            Assert.DoesNotContain("SecItem", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("SecKeychain", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("/usr/bin/security", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("Avalonia Application", code, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void License_And_ThirdParty_Notices_Are_Wired_Embedded_And_Complete()
+    {
+        var appRoot = ResolveAppRoot();
+        var repoRoot = Path.GetFullPath(Path.Combine(appRoot, "..", ".."));
+
+        var licensePath = Path.Combine(repoRoot, "LICENSE");
+        var noticesPath = Path.Combine(repoRoot, "THIRD_PARTY_NOTICES.md");
+        Assert.True(File.Exists(licensePath), $"Expected Palma MIT LICENSE at {licensePath}");
+        Assert.True(File.Exists(noticesPath), $"Expected Palma THIRD_PARTY_NOTICES.md at {noticesPath}");
+
+        var licenseText = File.ReadAllText(licensePath);
+        Assert.Contains("MIT License", licenseText, StringComparison.Ordinal);
+        Assert.Contains("Palma", licenseText, StringComparison.Ordinal);
+
+        var noticesText = File.ReadAllText(noticesPath);
+        foreach (var requiredComponent in new[]
+        {
+            "Innvt Framework",
+            "MPL-2.0",
+            "libava_mobile_ffi",
+            "MemKernel",
+            "SQLCipher",
+            "4.19.0",
+            "SQLitePCLRaw",
+            "LibTomCrypt",
+            "Avalonia UI",
+            "SkiaSharp",
+            "CommunityToolkit.Mvvm",
+            "OFL-1.1",
+            "Material Icons",
+            "Unicode-3.0",
+        })
+        {
+            Assert.Contains(requiredComponent, noticesText, StringComparison.Ordinal);
+        }
+
+        // Verify ApplicationNotices.props is wired in Palma.UI and embedded into Palma.UI.dll
+        var uiCsproj = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Palma.UI.csproj"));
+        Assert.Contains("<InnvtApplicationNoticeResourcePrefix>Palma.UI.Notices</InnvtApplicationNoticeResourcePrefix>", uiCsproj, StringComparison.Ordinal);
+        Assert.Contains("<InnvtApplicationNoticePackagePrefix>dependency-licenses/innvt-framework</InnvtApplicationNoticePackagePrefix>", uiCsproj, StringComparison.Ordinal);
+        Assert.Contains("ApplicationNotices.props", uiCsproj, StringComparison.Ordinal);
+
+        var uiResources = typeof(Palma.UI.PalmaApp).Assembly.GetManifestResourceNames();
+        foreach (var requiredResource in new[]
+        {
+            "Palma.UI.Notices.LICENSE",
+            "Palma.UI.Notices.NOTICE",
+            "Palma.UI.Notices.Licenses.MPL-2.0.txt",
+            "Palma.UI.Notices.Licenses.Apache-2.0.txt",
+            "Palma.UI.Notices.Licenses.Kanakkupilla-MIT.txt",
+            "Palma.UI.Notices.Notices.Ava-Native-FFI.txt",
+            "Palma.UI.Notices.SQLitePCLRaw.Core.LICENSE.TXT",
+        })
+        {
+            Assert.Contains(requiredResource, uiResources);
+        }
+
+        // Verify every app head (Desktop, iOS, Android) packages Palma LICENSE + THIRD_PARTY_NOTICES.md
+        foreach (var headCsproj in new[]
+        {
+            Path.Combine(appRoot, "src", "Palma.Desktop", "Palma.Desktop.csproj"),
+            Path.Combine(appRoot, "src", "Palma.iOS", "Palma.iOS.csproj"),
+            Path.Combine(appRoot, "src", "Palma.Android", "Palma.Android.csproj"),
+        })
+        {
+            var xml = File.ReadAllText(headCsproj);
+            Assert.Contains("LICENSE", xml, StringComparison.Ordinal);
+            Assert.Contains("THIRD_PARTY_NOTICES.md", xml, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Step10_And_Step16_Oss_Boundary_Cve_Pins_And_Sanitized_Governance_Are_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var repoRoot = Path.GetFullPath(Path.Combine(appRoot, "..", ".."));
+        var websiteRoot = Path.Combine(repoRoot, "Repositories", "Website");
+
+        var buildProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Build.props"));
+        var pkgProps = File.ReadAllText(Path.Combine(appRoot, "Directory.Packages.props"));
+        var infraCsproj = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Infrastructure", "Palma.Infrastructure.csproj"));
+
+        // GH-205 3-Mode OSS Boundary
+        Assert.Contains("Innvt.ConsumerMode.props", buildProps, StringComparison.Ordinal);
+        Assert.Contains("InnvtConsumerRepoRoot", buildProps, StringComparison.Ordinal);
+        Assert.Contains("OpenSource", buildProps, StringComparison.Ordinal);
+
+        // Transitive CVE Pinning (CVE-2026-63569 + CVE-2026-128145)
+        Assert.Contains("<CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>", pkgProps, StringComparison.Ordinal);
+        Assert.Contains("BouncyCastle.Cryptography", pkgProps, StringComparison.Ordinal);
+        Assert.Contains("2.7.0", pkgProps, StringComparison.Ordinal);
+        Assert.Contains("Microsoft.Bcl.Cryptography", pkgProps, StringComparison.Ordinal);
+        Assert.Contains("10.0.16", pkgProps, StringComparison.Ordinal);
+
+        // Step 16 CNSA 2.0 PQC Contract Wiring
+        Assert.Contains("Innvt.Framework.Contracts.Crypto", infraCsproj, StringComparison.Ordinal);
+        Assert.Equal("INNVTKE1", Palma.Infrastructure.Storage.PalmaPqcBackupService.EnvelopeFormat);
+        Assert.Equal("palma-backup-v1", Palma.Infrastructure.Storage.PalmaPqcBackupService.SignatureContext);
+
+        // Sanitized governance & Deployment files across App, Website & Deployment: 0 personal home paths
+        var forbiddenHomePrefix = "/" + "Users/";
+        foreach (var govFile in new[]
+        {
+            Path.Combine(appRoot, ".github", "CODEOWNERS"),
+            Path.Combine(appRoot, ".gitignore"),
+            Path.Combine(appRoot, ".github", "workflows", "zero-leak-ci.yml"),
+            Path.Combine(appRoot, ".github", "hooks", "pre-push-zero-leak.sh"),
+            Path.Combine(appRoot, "SECURITY.md"),
+            Path.Combine(appRoot, "LICENSE"),
+            Path.Combine(appRoot, "NOTICE"),
+            Path.Combine(appRoot, "nuget.config"),
+            Path.Combine(websiteRoot, ".github", "CODEOWNERS"),
+            Path.Combine(websiteRoot, ".gitignore"),
+            Path.Combine(websiteRoot, ".github", "workflows", "zero-leak-ci.yml"),
+            Path.Combine(websiteRoot, ".github", "hooks", "pre-push-zero-leak.sh"),
+            Path.Combine(repoRoot, "Deployment", "README.md"),
+            Path.Combine(repoRoot, "Deployment", "credentials.md"),
+            Path.Combine(repoRoot, "Deployment", "release-runbook.md"),
+            Path.Combine(repoRoot, "Deployment", "_private", "README.md"),
+        })
+        {
+            Assert.True(File.Exists(govFile), $"Expected governance/deployment file at {govFile}");
+            var text = File.ReadAllText(govFile);
+            Assert.DoesNotContain(forbiddenHomePrefix, text, StringComparison.Ordinal);
+        }
+    }
+}

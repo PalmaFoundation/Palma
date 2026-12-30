@@ -1,0 +1,81 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Palma.UI.Views.GatheringsView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Spacing="12" Margin="2,2,4,16">
+      <Border Classes="palma-card-maroon">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
+          <StackPanel Spacing="4">
+            <TextBlock Text="EXTENDED FAMILY CIRCLE · CONSENT-SCOPED REUNION WORKSPACE"
+                       FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+            <TextBlock Text="{Binding ActiveGathering.Title}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="Wednesday, 26 August 2026 · Ancestral Courtyard, Kochi, Kerala · Offline .ics Export Ready"
+                       FontSize="12.5" Opacity="0.84" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Border Classes="palma-chip-verified"><TextBlock Text="64 Attending" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PalmaVerifiedBrush}" /></Border>
+            <Border Classes="palma-chip-brass"><TextBlock Text="12 Virtual" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" /></Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <Grid ColumnDefinitions="1.6*,*" ColumnSpacing="12">
+        <Border Grid.Column="0" Classes="palma-card">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Tree-Linked Branch RSVPs &amp; Elder Accessibility Notes" FontSize="15" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding ActiveGathering.BranchRsvps}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="palma-card-compact" Margin="0,0,0,8">
+                    <StackPanel Spacing="4">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="{Binding BranchName}" FontSize="13" FontWeight="SemiBold" />
+                        <TextBlock Grid.Column="1" Text="{Binding AttendingCount, StringFormat='{}{0} Attending'}" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+                      </Grid>
+                      <TextBlock Text="{Binding ElderCareAndDietaryNote}" FontSize="12" Opacity="0.82" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <TextBlock Text="Host &amp; Oral-History Booth Checklist" FontSize="14.5" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding ActiveGathering.Checklist}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="palma-card-compact" Margin="0,0,0,6">
+                    <Grid ColumnDefinitions="*,Auto">
+                      <CheckBox IsChecked="{Binding IsCompleted}" Content="{Binding TaskTitle}" />
+                      <TextBlock Grid.Column="1" Text="{Binding OwnerName}" FontSize="11" Opacity="0.68" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="1" Classes="palma-card">
+          <StackPanel Spacing="10">
+            <TextBlock Text="Consent-Aware Family Milestones" FontSize="15" FontWeight="SemiBold" />
+            <ItemsControl ItemsSource="{Binding UpcomingMilestones}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="palma-card-compact" Margin="0,0,0,8">
+                    <StackPanel Spacing="3">
+                      <TextBlock Text="{Binding Kind}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                      <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Opacity="0.80" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+      </Grid>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

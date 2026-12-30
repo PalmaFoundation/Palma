@@ -1,0 +1,23 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Palma.UI.PalmaApp"
+             Name="Palma"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <ResourceInclude Source="avares://Innvt.Framework.Design/Themes/DesignTokens.axaml" />
+        <ResourceInclude Source="avares://Innvt.Framework.Design/Themes/PalmaBrandTokens.axaml" />
+        <ResourceInclude Source="avares://Palma.UI/Tokens/PalmaTheme.axaml" />
+      </ResourceDictionary.MergedDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme />
+    <StyleInclude Source="avares://Innvt.Framework.Design/Themes/InnvtTheme.axaml" />
+    <StyleInclude Source="avares://Innvt.Framework.Avalonia/Themes/InnvtSpatialShell.axaml" />
+    <StyleInclude Source="avares://Palma.UI/Tokens/PalmaStyles.axaml" />
+  </Application.Styles>
+</Application>

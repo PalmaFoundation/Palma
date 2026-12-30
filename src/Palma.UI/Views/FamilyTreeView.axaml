@@ -1,0 +1,152 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Palma.UI.Views.FamilyTreeView">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <Grid ColumnDefinitions="1.65*,*" ColumnSpacing="12" Margin="2,2,4,16">
+      <!-- Left: Interactive Multi-Generational Lineage Canvas (Figma D03) -->
+      <Border Grid.Column="0" Classes="palma-card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Border Classes="palma-chip-maroon"><TextBlock Text="Matrilineal Lineage" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" /></Border>
+              <Border Classes="palma-chip"><TextBlock Text="Dual-Lineage" FontSize="11" /></Border>
+              <Border Classes="palma-chip"><TextBlock Text="Patrilineal" FontSize="11" /></Border>
+            </StackPanel>
+            <Border Grid.Column="1" Classes="palma-chip-brass">
+              <TextBlock Text="GEDCOM 7.0 · PATH ACTIVE" FontSize="10.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+            </Border>
+          </Grid>
+
+          <!-- Generation -2 -->
+          <TextBlock Text="GEN -2 · GRANDPARENTS (VADAKKEDATH MATRILINEAL)" FontSize="10" FontWeight="SemiBold" Opacity="0.65" />
+          <UniformGrid Columns="2" ColumnSpacing="10">
+            <Border Classes="palma-card-maroon">
+              <StackPanel Spacing="2">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Devaki Amma" FontSize="13.5" FontWeight="SemiBold" />
+                  <Border Grid.Column="1" Classes="palma-chip-brass"><TextBlock Text="[T]" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" /></Border>
+                </Grid>
+                <TextBlock Text="ദേവകി അമ്മ · 1938–2024 · Thrissur" FontSize="11.5" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="AMMAMMA · ACTIVE KINSHIP PATH" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="palma-card-compact">
+              <StackPanel Spacing="2">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="Krishnan Nair" FontSize="13.5" FontWeight="SemiBold" />
+                  <Border Grid.Column="1" Classes="palma-chip-brass"><TextBlock Text="[T]" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" /></Border>
+                </Grid>
+                <TextBlock Text="കൃഷ്ണൻ നായർ · 1932–2016 · Palakkad" FontSize="11.5" Opacity="0.80" />
+                <TextBlock Text="APPOOPPAN · VERIFIED DEED" FontSize="10.5" Opacity="0.68" />
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+
+          <!-- Generation -1 -->
+          <TextBlock Text="GEN -1 · PARENTS &amp; MATERNAL UNCLES" FontSize="10" FontWeight="SemiBold" Opacity="0.65" />
+          <UniformGrid Columns="3" ColumnSpacing="10">
+            <Border Classes="palma-card-maroon">
+              <StackPanel Spacing="2">
+                <TextBlock Text="Lakshmi Nair" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="ലക്ഷ്മി നായർ · Consent [U]" FontSize="11" Opacity="0.82" />
+                <TextBlock Text="AMMA · PATH" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="palma-card-maroon">
+              <StackPanel Spacing="2">
+                <TextBlock Text="Raghavan Nair" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="രാഘവൻ നായർ · Kochi" FontSize="11" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="VALYACHAN · TARGET" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="palma-card-compact">
+              <StackPanel Spacing="2">
+                <TextBlock Text="Suresh Nair" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="Dubai · Private Draft [U]" FontSize="11" Opacity="0.75" />
+                <TextBlock Text="AMMAAVAN · MASKED EXPORT" FontSize="10" Foreground="{DynamicResource PalmaWarningBrush}" />
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+
+          <!-- Generation 0 & +1 -->
+          <TextBlock Text="GEN 0 &amp; GEN +1 · SELF, COUSINS &amp; GUARDIAN-LOCKED MINORS" FontSize="10" FontWeight="SemiBold" Opacity="0.65" />
+          <UniformGrid Columns="3" ColumnSpacing="10">
+            <Border Classes="palma-card-maroon">
+              <StackPanel Spacing="2">
+                <TextBlock Text="Meera Nair (You)" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="മീര നായർ · Bengaluru" FontSize="11" Opacity="0.82" />
+                <TextBlock Text="FOCAL · HIDE BIRTH YEAR [U]" FontSize="10" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="palma-card-compact">
+              <StackPanel Spacing="2">
+                <TextBlock Text="Aarav Nair (Minor)" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="Close Household Only" FontSize="11" Opacity="0.80" />
+                <TextBlock Text="SON · GUARDIAN LOCKED [U]" FontSize="10" Foreground="{DynamicResource PalmaWarningBrush}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="palma-card-teal">
+              <StackPanel Spacing="2">
+                <TextBlock Text="Ananya Nair (Adoptive)" FontSize="13" FontWeight="SemiBold" />
+                <TextBlock Text="Close Household Only" FontSize="11" Opacity="0.82" />
+                <TextBlock Text="DAUGHTER · ADOPTIVE [U]" FontSize="10" Foreground="{DynamicResource PalmaStoryTealBrush}" />
+              </StackPanel>
+            </Border>
+          </UniformGrid>
+        </StackPanel>
+      </Border>
+
+      <!-- Right: Kinship Path Resolver Inspector -->
+      <Border Grid.Column="1" Classes="palma-card">
+        <StackPanel Spacing="12">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Kinship Path Resolver" FontSize="15" FontWeight="SemiBold" />
+            <Border Grid.Column="1" Classes="palma-chip-brass">
+              <TextBlock Text="22 LANGUAGES" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+            </Border>
+          </Grid>
+
+          <Border Classes="palma-card-maroon">
+            <StackPanel Spacing="5">
+              <TextBlock Text="MEERA NAIR → RAGHAVAN NAIR" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+              <TextBlock Text="{Binding ActiveKinshipPath.NativeTitle}" FontSize="22" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding ActiveKinshipPath.RomanizedTitle}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+              <TextBlock Text="{Binding ActiveKinshipPath.EnglishDescription}" FontSize="12" Opacity="0.84" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="6">
+              <TextBlock Text="VERIFIED LINEAGE PATH" FontSize="10" FontWeight="SemiBold" Opacity="0.68" />
+              <ItemsControl ItemsSource="{Binding ActiveKinshipPath.Steps}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate>
+                    <TextBlock Margin="0,0,0,4" FontSize="12" TextWrapping="Wrap">
+                      <Run Text="{Binding StepIndex}" FontWeight="Bold" />
+                      <Run Text=". " />
+                      <Run Text="{Binding MemberName}" FontWeight="SemiBold" />
+                      <Run Text=" · " />
+                      <Run Text="{Binding RelationFromPrevious}" />
+                    </TextBlock>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+          </Border>
+
+          <Border Classes="palma-card-brass">
+            <StackPanel Spacing="4">
+              <TextBlock Text="REGIONAL EQUIVALENTS (OFFLINE PACK)" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+              <TextBlock Text="Malayalam: വല്യച്ചൻ (Valyachan)" FontSize="12" />
+              <TextBlock Text="Hindi: मामाजी (Mamaji) · Tamil: தாய்மாமன் (Thaimaman)" FontSize="12" TextWrapping="Wrap" />
+              <TextBlock Text="Urdu: ماموں جان (Mamoon Jaan) · Global: Maternal Uncle" FontSize="12" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </ScrollViewer>
+</UserControl>

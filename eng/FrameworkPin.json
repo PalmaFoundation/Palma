@@ -1,0 +1,57 @@
+{
+  "product": "Palma",
+  "tagline": "Connecting Generations. Uniting Families.",
+  "applicationId": "com.palma.app",
+  "snapName": "palma",
+  "figmaFileKey": "GALFlbBm5JNJlBMMx0Upny",
+  "frameworkWave": "Wave 33 / Step 10 + Step 11 + Step 16 CNSA 2.0 Lockstep (2026-12-30 — Innvt.ConsumerMode.props 3-mode OSS boundary + Innvt.Framework.Contracts.Crypto BouncyCastlePqcCryptoProvider Gate #4 13/13 ACVP KATs + CVE-2026-63569/128145 pins)",
+  "frameworkPublicSourceJsonSha256": "6ed79c9a46ddb0c469d99f95b03ac652673fd7b045fa463b748dc314c78b7dde",
+  "frameworkPublicSourceBytes": 175670,
+  "frameworkPublicSourceFileCount": 908,
+  "cnsa2PqcContract": "Innvt.Framework.Contracts.Crypto",
+  "cnsa2EnvelopeFormat": "INNVTKE1",
+  "cnsa2SignatureContext": "palma-backup-v1",
+  "cvePins": {
+    "BouncyCastle.Cryptography": "2.7.0",
+    "Microsoft.Bcl.Cryptography": "10.0.16"
+  },
+  "consumerModes": ["OpenSource", "OfficialPackage", "LocalSource"],
+  "frameworkDesignTokensSha256": "75f6e6a4ae973c4622d500d299fe78c7809448becfc717072b198aa8029176dd",
+  "avaNativeFfiOsxArm64LcUuid": "A7E17894-3253-318C-8105-111B907C3EA3",
+  "avaNativeFfiOsxArm64Sha256": "007891771774a8afee3128181b3e44d0f31ad2960939b5541913065b6bc1f6ac",
+  "avaNativeFfiExportCount": 19,
+  "brandOverlayKey": "brands.palma",
+  "brandThemeAxaml": "avares://Innvt.Framework.Design/Themes/PalmaBrandTokens.axaml",
+  "brandPalette": {
+    "theme": "Heritage Nilavilakku Maroon & Antique Teak Glassmorphism",
+    "dark": {
+      "maroon": "#E05263",
+      "maroonHoverAndSmallText": "#F27A88",
+      "onAccent": "#190508",
+      "soft": "#E0526324",
+      "border": "#E0526357",
+      "secondaryBrass": "#D4A373",
+      "storyTeal": "#5EEAD4",
+      "verifiedGreen": "#34D399",
+      "canvas": "#100B0C"
+    },
+    "light": {
+      "maroon": "#9B1D34",
+      "maroonHover": "#7E1428",
+      "onAccent": "#FFFFFF",
+      "soft": "#9B1D341A",
+      "border": "#9B1D3447",
+      "secondaryBrass": "#7A532E",
+      "storyTeal": "#0F766E",
+      "verifiedGreen": "#047857",
+      "canvas": "#FAF7F5"
+    }
+  },
+  "memKernelContract": {
+    "abstraction": "Innvt.Framework.AI.Abstractions.IMemKernelStore",
+    "implementation": "Innvt.Framework.AI.Ava.AvaMemKernelStore",
+    "trustRingPrecedence": "U > T > A",
+    "capacityRangeBytes": [32768, 4194304]
+  },
+  "sqlCipherProducer": "macos-default-commoncrypto-4.19.0-wave10-20261216-r1"
+}

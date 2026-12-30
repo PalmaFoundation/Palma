@@ -1,0 +1,22 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Palma.Core.Tests</RootNamespace>
+    <AssemblyName>Palma.Core.Tests</AssemblyName>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == ''">osx-arm64</RuntimeIdentifier>
+  </PropertyGroup>
+  <Import Project="$(InnvtFrameworkRoot)/eng/SqlCipher.Native.targets" />
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <ProjectReference Include="../../src/Palma.Core/Palma.Core.csproj" />
+    <ProjectReference Include="../../src/Palma.Infrastructure/Palma.Infrastructure.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Contracts.Crypto/Innvt.Framework.Contracts.Crypto.csproj"
+                      Condition="'$(InnvtFrameworkMode)' == 'LocalSource'" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.AI.Abstractions/Innvt.Framework.AI.Abstractions.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.AI.Ava/Innvt.Framework.AI.Ava.csproj" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

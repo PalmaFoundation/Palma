@@ -1,0 +1,29 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright 2026 Palma / Innvt contributors. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Palma.UI</RootNamespace>
+    <AssemblyName>Palma.UI</AssemblyName>
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <InnvtApplicationNoticeResourcePrefix>Palma.UI.Notices</InnvtApplicationNoticeResourcePrefix>
+    <InnvtApplicationNoticePackagePrefix>dependency-licenses/innvt-framework</InnvtApplicationNoticePackagePrefix>
+  </PropertyGroup>
+  <Import Project="$(InnvtFrameworkRoot)/eng/ApplicationNotices.props" />
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Palma.Core/Palma.Core.csproj" />
+    <ProjectReference Include="../Palma.Infrastructure/Palma.Infrastructure.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Abstractions/Innvt.Framework.Abstractions.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Core/Innvt.Framework.Core.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Design/Innvt.Framework.Design.csproj" />
+    <ProjectReference Include="$(InnvtFrameworkRoot)/src/Innvt.Framework.Avalonia/Innvt.Framework.Avalonia.csproj" />
+  </ItemGroup>
+</Project>

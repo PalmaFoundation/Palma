@@ -1,0 +1,495 @@
+// SPDX-License-Identifier: MIT
+// Copyright 2026 Palma / Innvt contributors.
+
+using System.Text;
+using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.AI.Abstractions;
+using Innvt.Framework.AI.Ava;
+using Innvt.Framework.Contracts.Crypto;
+using Innvt.Framework.Core.Lifecycle;
+using Microsoft.Data.Sqlite;
+using Palma.Core.Domain;
+using Palma.Core.Services;
+using Palma.Infrastructure.AI;
+using Palma.Infrastructure.Memory;
+using Palma.Infrastructure.Storage;
+
+namespace Palma.Core.Tests;
+
+/// <summary>
+/// Phase 3 local-first genealogy, Indian/Global kinship resolution, GEDCOM 7.0 portability,
+/// Living-Relative privacy &amp; EXIF scrubbing, MemKernel U &gt; T &gt; A isolation, owned SQLCipher 4.19.0
+/// encryption, and offline Ava orchestrator verification tests.
+/// </summary>
+public sealed class PalmaCoreAndVaultTests
+{
+    [Fact]
+    public void Indian_And_Global_Kinship_Path_Resolver_Computes_Valyachan_Ammamma_Adoptive_And_Equivalents()
+    {
+        var graph = PalmaSampleFamily.CreateDefaultGraph();
+        var resolver = new KinshipPathResolver();
+
+        // Maternal Elder Uncle: Meera -> Lakshmi -> Devaki -> Raghavan (M.B+)
+        var uncle = resolver.ResolvePath(graph, PalmaSampleFamily.MeeraId, PalmaSampleFamily.RaghavanId, "ml-IN");
+        Assert.Equal("M.B+", uncle.KinshipCode);
+        Assert.Equal("വല്യച്ചൻ", uncle.NativeTitle);
+        Assert.Equal("Valyachan", uncle.RomanizedTitle);
+        Assert.False(uncle.IncludesAdoptiveOrGuardianBond);
+        Assert.Equal(4, uncle.Steps.Length);
+        Assert.Contains("Mamaji", uncle.RegionalEquivalents["hi-IN"], StringComparison.Ordinal);
+        Assert.Contains("Thaimaman", uncle.RegionalEquivalents["ta-IN"], StringComparison.Ordinal);
+        Assert.Contains("Mamoon Jaan", uncle.RegionalEquivalents["ur-IN"], StringComparison.Ordinal);
+
+        // Maternal Grandmother: Meera -> Lakshmi -> Devaki (M.M)
+        var grandmother = resolver.ResolvePath(graph, PalmaSampleFamily.MeeraId, PalmaSampleFamily.DevakiId, "ml-IN");
+        Assert.Equal("M.M", grandmother.KinshipCode);
+        Assert.Equal("അമ്മമ്മ", grandmother.NativeTitle);
+        Assert.Equal("Ammamma", grandmother.RomanizedTitle);
+
+        // Adoptive Daughter: Meera -> Ananya (D.ADOPT)
+        var adoptiveDaughter = resolver.ResolvePath(graph, PalmaSampleFamily.MeeraId, PalmaSampleFamily.AnanyaId, "ml-IN");
+        Assert.Equal("D.ADOPT", adoptiveDaughter.KinshipCode);
+        Assert.True(adoptiveDaughter.IncludesAdoptiveOrGuardianBond);
+        Assert.Equal("Dathuputhri", adoptiveDaughter.RomanizedTitle);
+
+        // Global Pack fallback
+        var globalUncle = resolver.ResolvePath(graph, PalmaSampleFamily.MeeraId, PalmaSampleFamily.RaghavanId, "en-US", KinshipPackRegistry.GlobalPackId);
+        Assert.Equal("Maternal Uncle", globalUncle.NativeTitle);
+    }
+
+    [Fact]
+    public void Gedcom7_RoundTrip_Preserves_Palma_Extensions_And_Scrubs_Living_Minors_And_Revoked_Relatives()
+    {
+        var graph = PalmaSampleFamily.CreateDefaultGraph();
+
+        // 1. Privacy-scrubbed Extended Palma export (DEFAULT ON)
+        var scrubbedGed = Gedcom7Serializer.ExportGedcom7(graph, VisibilityCircle.ExtendedFamily, scrubLivingRelatives: true);
+        Assert.Contains("2 VERS 7.0", scrubbedGed, StringComparison.Ordinal);
+        Assert.Contains("2 TAG _PALMA", scrubbedGed, StringComparison.Ordinal);
+        Assert.Contains("2 PEDI ADOPTED", scrubbedGed, StringComparison.Ordinal);
+
+        // Deceased ancestors & consented adults remain intact
+        Assert.Contains("Devaki /Amma/", scrubbedGed, StringComparison.Ordinal);
+        Assert.Contains("Vadakkedath Ancestral House", scrubbedGed, StringComparison.Ordinal);
+
+        // Living minors (Aarav, Ananya) MUST NOT leak unredacted into Extended export!
+        Assert.DoesNotContain("Aarav", scrubbedGed, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ananya", scrubbedGed, StringComparison.Ordinal);
+        Assert.Contains(FamilyPrivacyGuard.RedactedMinorDisplayName, scrubbedGed, StringComparison.Ordinal);
+
+        // PrivateDraft (Suresh) & ConsentRevoked (Ramesh) MUST be masked and their private contacts stripped!
+        Assert.DoesNotContain("Suresh", scrubbedGed, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ramesh", scrubbedGed, StringComparison.Ordinal);
+        Assert.DoesNotContain("+971-50-PRIVATE", scrubbedGed, StringComparison.Ordinal);
+        Assert.DoesNotContain("+91-98-REVOKED", scrubbedGed, StringComparison.Ordinal);
+        Assert.Contains(FamilyPrivacyGuard.RedactedAdultDisplayName, scrubbedGed, StringComparison.Ordinal);
+
+        // Meera has HideBirthYear=true -> year 1990 scrubbed, --09-04 retained!
+        Assert.DoesNotContain("1990-09-04", scrubbedGed, StringComparison.Ordinal);
+        Assert.Contains("2 DATE --09-04", scrubbedGed, StringComparison.Ordinal);
+
+        // 2. Round-trip parse back into FamilyTreeGraph cleanly
+        var imported = Gedcom7Serializer.ImportGedcom7(scrubbedGed);
+        Assert.Equal(graph.Members.Length, imported.Members.Length);
+        Assert.True(imported.Edges.Any(e => e.Kind == KinshipEdgeKind.AdoptiveParent));
+        var devaki = imported.Members.First(m => m.MemberId == PalmaSampleFamily.DevakiId);
+        Assert.Equal("ദേവകി അമ്മ", devaki.FullNameNative);
+        Assert.Equal("Vadakkedath Ancestral House", devaki.AncestralHouse);
+        Assert.Equal(FamilyTrustRing.VerifiedVitalRecord, devaki.VitalTrustRing);
+    }
+
+    [Fact]
+    public void Living_Relative_Privacy_Guard_Strips_Jpeg_Exif_App1_Gps_And_Rejects_Biometric_Face_Embeddings()
+    {
+        // Construct minimal valid JPEG containing an APP1 (0xFF 0xE1) EXIF GPS payload + SOS + EOI
+        var gpsPayload = "Exif\0\0GPS:10.5276N,76.2144E"u8.ToArray();
+        var segLen = gpsPayload.Length + 2;
+        using var ms = new MemoryStream();
+        ms.Write([0xFF, 0xD8]); // SOI
+        ms.Write([0xFF, 0xE1, (byte)(segLen >> 8), (byte)(segLen & 0xFF)]); // APP1 EXIF/GPS
+        ms.Write(gpsPayload);
+        ms.Write([0xFF, 0xDA, 0x00, 0x04, 0x11, 0x22, 0xFF, 0xD9]); // SOS + payload + EOI
+        var rawJpeg = ms.ToArray();
+
+        var stripped = FamilyPrivacyGuard.StripJpegExifApp1(rawJpeg);
+        Assert.Equal(0xFF, stripped[0]);
+        Assert.Equal(0xD8, stripped[1]);
+        Assert.Equal(0xFF, stripped[^2]);
+        Assert.Equal(0xD9, stripped[^1]);
+        var strippedAscii = System.Text.Encoding.ASCII.GetString(stripped);
+        Assert.DoesNotContain("10.5276N", strippedAscii, StringComparison.Ordinal);
+        Assert.DoesNotContain("Exif", strippedAscii, StringComparison.Ordinal);
+
+        // Verify zero biometric face-recognition enforcement
+        var graph = PalmaSampleFamily.CreateDefaultGraph();
+        var cleanPhoto = FamilyPrivacyGuard.SanitizePhotoForSharing(graph.Photos[0]);
+        Assert.True(cleanPhoto.ExifGpsStripped);
+        Assert.False(cleanPhoto.ContainsRawGpsMetadata);
+
+        var forbiddenBiometricPhoto = graph.Photos[0] with { HasBiometricFaceEmbedding = true };
+        Assert.Throws<InvalidOperationException>(() => FamilyPrivacyGuard.SanitizePhotoForSharing(forbiddenBiometricPhoto));
+    }
+
+    [Fact]
+    public async Task MemKernel_U_Over_T_Over_A_Blocks_Oral_Stories_From_Overwriting_Verified_Vitals_Or_Privacy_Locks()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var memKernel = FamilyMemKernelService.CreateDefault();
+        await memKernel.SeedFamilyPrivacyLocksAsync("ml-IN", KinshipPackRegistry.IndiaPackId, ct);
+
+        // Lock living minor [U] and verified civil birth registry [T]
+        var lockRes = await memKernel.RecordLivingConsentLockAsync(
+            PalmaSampleFamily.AaravId, LivingConsentStatus.GuardianApprovedMinor, VisibilityCircle.CloseHousehold, isMinor: true, ct: ct);
+        Assert.True(lockRes.Accepted);
+
+        var vitalRes = await memKernel.RecordVerifiedVitalFactAsync(
+            "vital.devaki.birth", "Born 1938-05-14 · Thrissur Municipal Archive", "sha256:8c4a...91d2", ct);
+        Assert.True(vitalRes.Accepted);
+
+        // Anecdotal oral story [A] attempting to overwrite verified [T] birth year MUST BE DENIED!
+        var oralAttackOnVital = await memKernel.RecordOralStoryMemoryAsync(
+            "vital.devaki.birth", "Grandmother remembered being born in 1936", "oral-story-monsoon", ct);
+        Assert.False(oralAttackOnVital.Accepted);
+        Assert.Equal("trust_ring_precedence_denied", oralAttackOnVital.RefusalCode);
+
+        // Anecdotal oral story [A] attempting to weaken [U] living minor guardian lock MUST BE DENIED!
+        var oralAttackOnPrivacy = await memKernel.RecordOralStoryMemoryAsync(
+            $"family.consent.{PalmaSampleFamily.AaravId}", "status=ConfirmedConsent; circle=ExtendedFamily", "untrusted-sync", ct);
+        Assert.False(oralAttackOnPrivacy.Accepted);
+        Assert.Equal("trust_ring_precedence_denied", oralAttackOnPrivacy.RefusalCode);
+
+        // Storing the oral story under its own Ring [A] key succeeds & brief segregates [U] / [T] / [A]!
+        var storyRes = await memKernel.RecordOralStoryMemoryAsync(
+            "story.devaki.monsoon", "Born around 1936 during Thrissur monsoon courtyard evenings", "oral-story-monsoon", ct);
+        Assert.True(storyRes.Accepted);
+
+        var brief = await memKernel.BuildFamilyArchivistBriefAsync("Devaki birth Thrissur privacy minor", tokenBudget: 1200, ct: ct);
+        Assert.NotEmpty(brief.UserRules);
+        Assert.NotEmpty(brief.ToolFacts);
+        Assert.NotEmpty(brief.AssistantNotes);
+        Assert.Contains("1938-05-14", brief.RenderedBrief, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Live_Native_Rust_Ava_MemKernel_Enforces_U_Over_T_Over_A_With_IsNativeBackendActive_True()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var loaded = AvaNativeLibraryApi.TryLoadDefault(out var nativeLib, out var loadError, AppContext.BaseDirectory);
+        Assert.True(loaded, $"Expected staged libava_mobile_ffi in test output: {loadError}");
+        Assert.NotNull(nativeLib);
+        Assert.True(nativeLib.HasMemKernelExports, "Staged libava_mobile_ffi must export all 7 ava_memkernel_* symbols.");
+
+        await using var memKernel = FamilyMemKernelService.CreateWithOptionalNative(
+            capacityBytes: 256 * 1024,
+            stagedBaseDirectory: AppContext.BaseDirectory);
+
+        Assert.True(memKernel.IsNativeBackendActive, "AvaMemKernelStore.CreateWithOptionalNative must activate live native Rust ava_memkernel_* backend.");
+        await memKernel.SeedFamilyPrivacyLocksAsync("ml-IN", KinshipPackRegistry.IndiaPackId, ct);
+
+        var minorLock = await memKernel.RecordLivingConsentLockAsync(
+            PalmaSampleFamily.AaravId, LivingConsentStatus.GuardianApprovedMinor, VisibilityCircle.CloseHousehold, isMinor: true, ct: ct);
+        Assert.True(minorLock.Accepted);
+
+        var verifiedBirth = await memKernel.RecordVerifiedVitalFactAsync(
+            "vital.devaki.birth", "1938-05-14 Thrissur Municipal Archive", "sha256:8c4a91d2", ct);
+        Assert.True(verifiedBirth.Accepted);
+
+        // Live native Rust U > T > A check: [A] oral memory MUST NOT overwrite [T] verified vital or [U] minor privacy lock!
+        var deniedVital = await memKernel.RecordOralStoryMemoryAsync(
+            "vital.devaki.birth", "Oral memory estimated 1936", "oral-story-monsoon", ct);
+        Assert.False(deniedVital.Accepted);
+        Assert.Equal(MemKernelTrustRing.Tool, deniedVital.EffectiveTrustRing);
+
+        var deniedPrivacy = await memKernel.RecordOralStoryMemoryAsync(
+            $"family.consent.{PalmaSampleFamily.AaravId}", "status=ConfirmedConsent; circle=ExtendedFamily", "untrusted-sync", ct);
+        Assert.False(deniedPrivacy.Accepted);
+        Assert.Equal(MemKernelTrustRing.User, deniedPrivacy.EffectiveTrustRing);
+
+        // Distinct [A] story key succeeds and native brief + snapshot succeed cleanly.
+        var acceptedStory = await memKernel.RecordOralStoryMemoryAsync(
+            "story.devaki.monsoon", "Monsoon courtyard lamp stories from Thrissur", "oral-story-monsoon", ct);
+        Assert.True(acceptedStory.Accepted);
+
+        var brief = await memKernel.BuildFamilyArchivistBriefAsync("Devaki Thrissur privacy minor", tokenBudget: 1024, ct: ct);
+        Assert.NotEmpty(brief.UserRules);
+        Assert.NotEmpty(brief.ToolFacts);
+        Assert.NotEmpty(brief.AssistantNotes);
+
+        var snapshot = await memKernel.SnapshotAsync(ct);
+        Assert.True(snapshot.UsedBytes > 0);
+        Assert.False(string.IsNullOrWhiteSpace(snapshot.PayloadSha256Hex));
+    }
+
+    [Fact]
+    public async Task SqlCipher_Encrypted_Family_Vault_RoundTrips_Graph_Fts5_And_Rejects_Wrong_Passphrase()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = Path.Combine(Path.GetTempPath(), $"palma-vault-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var dbPath = Path.Combine(tempDir, "palma-family.db");
+
+        try
+        {
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            var vault = new PalmaVaultStore(dbPath, "nilavilakku-passphrase-2026");
+            await vault.InitializeAsync(ct);
+
+            foreach (var m in graph.Members)
+                await vault.UpsertMemberAsync(m, ct);
+            foreach (var e in graph.Edges)
+                await vault.UpsertEdgeAsync(e, ct);
+            foreach (var v in graph.VitalRecords)
+                await vault.UpsertVitalRecordAsync(v, ct);
+            foreach (var s in graph.OralStories)
+                await vault.UpsertOralStoryAsync(s, ct);
+            foreach (var g in graph.Gatherings)
+                await vault.UpsertGatheringAsync(g, ct);
+
+            var loaded = await vault.LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct);
+            Assert.Equal(graph.Members.Length, loaded.Members.Length);
+            Assert.Equal(graph.Edges.Length, loaded.Edges.Length);
+            Assert.Equal(graph.VitalRecords.Length, loaded.VitalRecords.Length);
+            Assert.Equal(graph.OralStories.Length, loaded.OralStories.Length);
+            Assert.Single(loaded.Gatherings);
+
+            // FTS5 search across Indic & English terms
+            var ftsHits = await vault.SearchMemoriesAsync("Pradhaman", ct: ct);
+            Assert.NotEmpty(ftsHits);
+
+            // Accessibility profile round-trip
+            var profile = new PalmaAccessibilityProfile("ur-IN", KinshipPackRegistry.IndiaPackId, true, 1.35, true, false, true);
+            await vault.SaveAccessibilityProfileAsync(profile, ct);
+            var loadedProfile = await vault.LoadAccessibilityProfileAsync(ct);
+            Assert.NotNull(loadedProfile);
+            Assert.Equal("ur-IN", loadedProfile.ActiveLanguageCode);
+            Assert.True(loadedProfile.ElderModeEnabled);
+            Assert.Equal(1.35, loadedProfile.FontScaleMultiplier);
+
+            // Wrong passphrase MUST throw SqliteException (proving real AES-256 SQLCipher encryption at rest!)
+            var wrongVault = new PalmaVaultStore(dbPath, "wrong-passphrase");
+            await Assert.ThrowsAsync<SqliteException>(() => wrongVault.InitializeAsync(ct));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task PalmaAvaOrchestrator_Boots_OfflineOnly_With_Zero_Cloud_Egress_And_Respects_Privacy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempDir = Path.Combine(Path.GetTempPath(), $"palma-ava-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            await using var orchestrator = await PalmaAvaOrchestrator.OpenAsync(tempDir, allowStagedNativeOpen: false, ct: ct);
+            var status = await orchestrator.GetRuntimeStatusAsync(ct);
+            Assert.True(status.IsOfflineOnlyDefault);
+            Assert.Equal(PalmaLanguageTrack.Indic, status.ActiveLanguageTrack);
+            Assert.True(status.MemKernelUsedBytes > 0);
+
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            var answer = await orchestrator.AskFamilyArchivistOfflineAsync("Tell me about Vadakkedath stories", graph, ct: ct);
+            Assert.Contains("[U]", answer, StringComparison.Ordinal);
+            Assert.Contains("[T]", answer, StringComparison.Ordinal);
+            Assert.Contains("[A]", answer, StringComparison.Ordinal);
+            Assert.Contains("living minors guardian-locked", answer, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Gatherings_And_Keepsake_Service_Exports_Ics_ConsentAware_Milestones_And_Rtl_Urdu_Svg_Card()
+    {
+        var graph = PalmaSampleFamily.CreateDefaultGraph();
+        var ics = KeepsakeAndGatheringService.ExportGatheringToIcs(graph.Gatherings[0]);
+        Assert.Contains("BEGIN:VCALENDAR", ics, StringComparison.Ordinal);
+        Assert.Contains("SUMMARY:Vadakkedath Onam Family Reunion", ics, StringComparison.Ordinal);
+        Assert.Contains("END:VCALENDAR", ics, StringComparison.Ordinal);
+
+        var milestones = KeepsakeAndGatheringService.DeriveConsentAwareMilestones(graph, VisibilityCircle.ExtendedFamily);
+        Assert.Contains(milestones, m => m.IsMemorial && m.Title.Contains("Devaki Amma", StringComparison.Ordinal));
+        Assert.Contains(milestones, m => m.MemberId == PalmaSampleFamily.MeeraId && m.Subtitle.Contains("Birth Year Hidden", StringComparison.Ordinal));
+        // Living minors & revoked relatives MUST NOT appear in Extended Palma milestones!
+        Assert.DoesNotContain(milestones, m => m.MemberId == PalmaSampleFamily.AaravId);
+        Assert.DoesNotContain(milestones, m => m.MemberId == PalmaSampleFamily.RameshId);
+
+        // RTL Urdu Keepsake Card for a living minor scrubs minor's real name cleanly
+        var minor = graph.Members.First(m => m.MemberId == PalmaSampleFamily.AaravId);
+        var rtlSvg = KeepsakeAndGatheringService.ExportKeepsakeCardSvg(minor, graph.OralStories[0], "ur-IN", isRtl: true);
+        Assert.Contains("direction=\"rtl\"", rtlSvg, StringComparison.Ordinal);
+        Assert.Contains("پالما", rtlSvg, StringComparison.Ordinal);
+        Assert.DoesNotContain("Aarav", rtlSvg, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Kinship_Pack_Registry_Loads_All_22_Indian_Scheduled_Languages_Plus_English_And_Global_Pack()
+    {
+        var registry = new KinshipPackRegistry();
+        var india = registry.GetIndiaPack();
+        var global = registry.GetGlobalPack();
+
+        Assert.Equal(23, india.Languages.Length); // 22 Scheduled Indian Languages + English
+        Assert.True(india.Languages.First(l => l.Code == "ur-IN").IsRtl);
+        Assert.True(india.Languages.First(l => l.Code == "ks-IN").IsRtl);
+        Assert.True(india.Languages.First(l => l.Code == "sd-IN").IsRtl);
+        Assert.Equal("global-gedcom7-v1", global.PackId);
+    }
+
+    [Fact]
+    public async Task Wave31_DesktopShutdownDrainCoordinator_Drains_MemKernel_In_Under_200ms()
+    {
+        await using var memKernel = FamilyMemKernelService.CreateDefault();
+        await memKernel.SeedFamilyPrivacyLocksAsync("ml-IN", KinshipPackRegistry.IndiaPackId, TestContext.Current.CancellationToken);
+
+        var drain = new DesktopShutdownDrainCoordinator();
+        Assert.True(drain.DrainBudget <= TimeSpan.FromMilliseconds(150));
+
+        using var reg = drain.RegisterParticipant("palma.core.test.memkernel", _ => memKernel.DisposeAsync());
+        var report = await drain.BeginShutdownAsync();
+
+        Assert.Equal(InnvtShutdownPhase.Completed, report.Phase);
+        Assert.Equal(AppWorkDrainStatus.Drained, report.DrainStatus);
+        Assert.Empty(report.TimedOutParticipants);
+        Assert.True(
+            report.Elapsed < TimeSpan.FromMilliseconds(200),
+            $"Expected non-blocking shutdown drain < 200 ms, got {report.Elapsed.TotalMilliseconds:F1} ms.");
+    }
+
+    [Fact]
+    public void Cnsa2_Pqc_Family_Backup_RoundTrip_Verifies_Innvtk1_MlKem1024_MlDsa87_And_Preserves_Minor_Scrub()
+    {
+        var crypto = new BouncyCastlePqcCryptoProvider(preferNativeNet10: true);
+        var backupService = new PalmaPqcBackupService(crypto);
+        var graph = PalmaSampleFamily.CreateDefaultGraph();
+
+        var (kemPub, kemPriv) = crypto.GenerateMlKem1024KeyPair();
+        var (sigPub, sigPriv) = crypto.GenerateSigningKeyPair(InnvtPqcSignatureAlgorithm.MlDsa87);
+        using var kemKeyPair = new InnvtPqcKeyPair(kemPub, kemPriv);
+        using var sigKeyPair = new InnvtPqcKeyPair(sigPub, sigPriv);
+
+        var archive = backupService.CreateEncryptedBackup(
+            graph,
+            kemKeyPair.ExportPublicKey(),
+            sigKeyPair.ExportPrivateKey(),
+            exportAudience: VisibilityCircle.ExtendedFamily,
+            scrubLivingRelatives: true);
+
+        Assert.Equal(PalmaPqcBackupService.ArchiveSchema, archive.Schema);
+        Assert.Equal("INNVTKE1", archive.EnvelopeFormat);
+        Assert.Equal("palma-backup-v1", archive.SignatureContext);
+        Assert.True(archive.LivingRelativesScrubbed);
+
+        var rawEnvelope = Convert.FromBase64String(archive.EnvelopeBase64);
+        Assert.Equal("INNVTKE1", Encoding.ASCII.GetString(rawEnvelope, 0, 8));
+        var rawSignature = Convert.FromBase64String(archive.SignatureBase64);
+        Assert.Equal(InnvtPqcConstants.MlDsa87SignatureBytes, rawSignature.Length);
+
+        // Serialized archive MUST NOT leak plaintext GEDCOM records or living minor names.
+        var json = PalmaPqcBackupService.SerializeArchive(archive);
+        Assert.DoesNotContain("0 HEAD", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("Devaki", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("Aarav", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ananya", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("Suresh", json, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ramesh", json, StringComparison.Ordinal);
+
+        // Round-trip deserialize + verify ML-DSA-87 + decrypt INNVTKE1 envelope
+        var reloaded = PalmaPqcBackupService.DeserializeArchive(json);
+        var opened = backupService.TryOpenAndVerifyBackup(
+            reloaded,
+            kemKeyPair.ExportPrivateKey(),
+            sigKeyPair.ExportPublicKey(),
+            out var restoredGraph,
+            out var restoredGedcom,
+            out var failureReason);
+
+        Assert.True(opened, $"Expected valid CNSA 2.0 backup to open, failed with: {failureReason}");
+        Assert.Equal(string.Empty, failureReason);
+        Assert.NotNull(restoredGraph);
+        Assert.NotNull(restoredGedcom);
+        Assert.Equal(graph.Members.Length, restoredGraph!.Members.Length);
+
+        // Deceased ancestor intact; living minors & revoked/private-draft adults strictly scrubbed!
+        Assert.Contains("Devaki /Amma/", restoredGedcom!, StringComparison.Ordinal);
+        Assert.DoesNotContain("Aarav", restoredGedcom!, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ananya", restoredGedcom!, StringComparison.Ordinal);
+        Assert.DoesNotContain("Suresh", restoredGedcom!, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ramesh", restoredGedcom!, StringComparison.Ordinal);
+        Assert.Contains(FamilyPrivacyGuard.RedactedMinorDisplayName, restoredGedcom!, StringComparison.Ordinal);
+        Assert.Contains(FamilyPrivacyGuard.RedactedAdultDisplayName, restoredGedcom!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Cnsa2_Pqc_Family_Backup_Rejects_Ciphertext_Metadata_Signature_And_WrongKey_Tampering()
+    {
+        var crypto = new BouncyCastlePqcCryptoProvider(preferNativeNet10: true);
+        var backupService = new PalmaPqcBackupService(crypto);
+        var graph = PalmaSampleFamily.CreateDefaultGraph();
+
+        var (kemPub, kemPriv) = crypto.GenerateMlKem1024KeyPair();
+        var (otherKemPub, otherKemPriv) = crypto.GenerateMlKem1024KeyPair();
+        var (sigPub, sigPriv) = crypto.GenerateSigningKeyPair(InnvtPqcSignatureAlgorithm.MlDsa87);
+        var (otherSigPub, otherSigPriv) = crypto.GenerateSigningKeyPair(InnvtPqcSignatureAlgorithm.MlDsa87);
+        using var kemKeyPair = new InnvtPqcKeyPair(kemPub, kemPriv);
+        using var otherKemKeyPair = new InnvtPqcKeyPair(otherKemPub, otherKemPriv);
+        using var sigKeyPair = new InnvtPqcKeyPair(sigPub, sigPriv);
+        using var otherSigKeyPair = new InnvtPqcKeyPair(otherSigPub, otherSigPriv);
+
+        var archive = backupService.CreateEncryptedBackup(
+            graph,
+            kemKeyPair.ExportPublicKey(),
+            sigKeyPair.ExportPrivateKey());
+
+        // 1. Tamper single bit inside INNVTKE1 ciphertext payload
+        var tamperedEnvBytes = Convert.FromBase64String(archive.EnvelopeBase64);
+        tamperedEnvBytes[^1] ^= 0x01;
+        var tamperedCiphertextArchive = archive with { EnvelopeBase64 = Convert.ToBase64String(tamperedEnvBytes) };
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            tamperedCiphertextArchive, kemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var ctReason));
+        Assert.Equal("ciphertext_sha512_mismatch", ctReason);
+
+        // 2. Tamper ciphertext AND recompute SHA-512 -> ML-DSA-87 signature MUST still reject!
+        var recomputedSha = Convert.ToHexStringLower(crypto.HashSha512(tamperedEnvBytes));
+        var forgedDigestArchive = tamperedCiphertextArchive with { CiphertextSha512Hex = recomputedSha };
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            forgedDigestArchive, kemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var forgedSigReason));
+        Assert.Equal("mldsa87_signature_invalid", forgedSigReason);
+
+        // 3. Tamper ML-DSA-87 signature byte
+        var tamperedSigBytes = Convert.FromBase64String(archive.SignatureBase64);
+        tamperedSigBytes[0] ^= 0x80;
+        var tamperedSigArchive = archive with { SignatureBase64 = Convert.ToBase64String(tamperedSigBytes) };
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            tamperedSigArchive, kemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var sigReason));
+        Assert.Equal("mldsa87_signature_invalid", sigReason);
+
+        // 4. Tamper authenticated metadata (FamilyTitle / LivingRelativesScrubbed / SignatureContext)
+        var tamperedTitleArchive = archive with { FamilyTitle = "Tampered Lineage" };
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            tamperedTitleArchive, kemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var metaReason));
+        Assert.Equal("mldsa87_signature_invalid", metaReason);
+
+        var tamperedContextArchive = archive with { SignatureContext = "wrong-context-v1" };
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            tamperedContextArchive, kemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var ctxReason));
+        Assert.Equal("signature_context_mismatch", ctxReason);
+
+        // 5. Wrong ML-DSA-87 signer public key
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            archive, kemKeyPair.ExportPrivateKey(), otherSigKeyPair.ExportPublicKey(), out _, out _, out var wrongSignerReason));
+        Assert.Equal("mldsa87_signature_invalid", wrongSignerReason);
+
+        // 6. Wrong ML-KEM-1024 recipient private key (signature passes, INNVTKE1 AES-GCM open fails!)
+        Assert.False(backupService.TryOpenAndVerifyBackup(
+            archive, otherKemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var wrongKeyReason));
+        Assert.Equal("innvtke1_envelope_open_failed", wrongKeyReason);
+    }
+}
