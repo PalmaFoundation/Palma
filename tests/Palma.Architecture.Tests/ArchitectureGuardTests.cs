@@ -332,4 +332,65 @@ public sealed class ArchitectureGuardTests
             Assert.DoesNotContain(forbiddenHomePrefix, text, StringComparison.Ordinal);
         }
     }
+
+    [Fact]
+    public void Wave33_Shared_Onboarding_Backup_WhatsNew_Exclusive_Gateway_And_PrePush_Hook_Are_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var repoRoot = Path.GetFullPath(Path.Combine(appRoot, "..", ".."));
+        var websiteRoot = Path.Combine(repoRoot, "Repositories", "Website");
+
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml"));
+        var vaultViewAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "VaultCirclesView.axaml"));
+        var appAxamlCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "App.axaml.cs"));
+        var desktopProgram = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "Program.cs"));
+        var agentsMd = File.ReadAllText(Path.Combine(repoRoot, "AGENTS.md"));
+
+        // Adopt Framework Wave 33 shared onboarding, backup choice, expandable terms, and What's New controls
+        Assert.Contains("<fw:InnvtOnboardingFlowHost", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtWhatsNewDialog", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtBackupPreferenceStep", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtExpandableAgreementCard", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("IsVisible=\"{Binding IsWorkspaceVisible}\"", mainShellAxaml, StringComparison.Ordinal);
+
+        // Settings re-entry commands exposed cleanly
+        Assert.Contains("OpenBackupSettingsCommand", vaultViewAxaml, StringComparison.Ordinal);
+        Assert.Contains("CreatePqcBackupSnapshotCommand", vaultViewAxaml, StringComparison.Ordinal);
+        Assert.Contains("OpenWhatsNewCommand", vaultViewAxaml, StringComparison.Ordinal);
+        Assert.Contains("OpenTermsDialogCommand", vaultViewAxaml, StringComparison.Ordinal);
+
+        // Cross-platform live startup gate wired on Desktop AND Mobile hosts
+        Assert.Contains("PalmaShellViewModel.CreateForLiveSession", appAxamlCs, StringComparison.Ordinal);
+        Assert.Contains("PalmaShellViewModel.CreateForLiveSession", desktopProgram, StringComparison.Ordinal);
+
+        // 2026-12-30 SharedServices <-> Framework Exclusive Gateway Rule: ZERO direct SharedServices calls in Palma client code!
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is ".cs" or ".axaml" or ".csproj")
+            {
+                var content = File.ReadAllText(file);
+                Assert.DoesNotContain("SharedServices", content, StringComparison.OrdinalIgnoreCase);
+                Assert.DoesNotContain("Innvt.SharedServices", content, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        Assert.Contains("SharedServices", agentsMd, StringComparison.Ordinal);
+        Assert.Contains("Exclusive Gateway", agentsMd, StringComparison.Ordinal);
+
+        // Canonical pre-push-zero-leak.sh SHA-256 synced across App & Website
+        const string expectedPrePushSha = "402b5e4d01e9e6a5919ff32abdd619f9b9f288d7e1964e4e3eb15f9ea9e32e55";
+        foreach (var hookPath in new[]
+        {
+            Path.Combine(appRoot, ".github", "hooks", "pre-push-zero-leak.sh"),
+            Path.Combine(appRoot, ".githooks", "pre-push"),
+            Path.Combine(websiteRoot, ".github", "hooks", "pre-push-zero-leak.sh"),
+            Path.Combine(websiteRoot, ".githooks", "pre-push"),
+        })
+        {
+            Assert.True(File.Exists(hookPath), $"Expected pre-push hook at {hookPath}");
+            var actualHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(hookPath)));
+            Assert.Equal(expectedPrePushSha, actualHash);
+        }
+    }
 }

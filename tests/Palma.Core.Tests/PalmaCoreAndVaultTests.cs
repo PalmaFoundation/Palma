@@ -3,10 +3,12 @@
 
 using System.Text;
 using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.AI.Abstractions;
 using Innvt.Framework.AI.Ava;
 using Innvt.Framework.Contracts.Crypto;
 using Innvt.Framework.Core.Lifecycle;
+using Innvt.Framework.Core.Onboarding;
 using Microsoft.Data.Sqlite;
 using Palma.Core.Domain;
 using Palma.Core.Services;
@@ -491,5 +493,169 @@ public sealed class PalmaCoreAndVaultTests
         Assert.False(backupService.TryOpenAndVerifyBackup(
             archive, otherKemKeyPair.ExportPrivateKey(), sigKeyPair.ExportPublicKey(), out _, out _, out var wrongKeyReason));
         Assert.Equal("innvtke1_envelope_open_failed", wrongKeyReason);
+    }
+
+    private sealed class MockBackupEnvironmentProbe(string homeRoot, IReadOnlySet<string> existingDirectories) : IInnvtBackupEnvironmentProbe
+    {
+        public bool IsMacOS => true;
+        public bool IsWindows => false;
+        public string? UserProfilePath => homeRoot;
+        public string? GetEnvironmentVariable(string variableName) => null;
+        public bool DirectoryExists(string path) => existingDirectories.Contains(path);
+        public IEnumerable<string> EnumerateDirectories(string directoryPath, string searchPattern)
+        {
+            var prefix = searchPattern.TrimEnd('*');
+            return existingDirectories
+                .Where(d => string.Equals(Path.GetDirectoryName(d), directoryPath, StringComparison.Ordinal)
+                    && Path.GetFileName(d).StartsWith(prefix, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void Wave33_Onboarding_StartupGate_Is_Persistent_On_FirstRun_Shows_WhatsNew_Once_And_Detects_Backup_Locations()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave33-gate-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var localVaultRoot = Path.Combine(tempRoot, "vault");
+        var fakeHome = Path.Combine(tempRoot, "home");
+        var fakeICloud = Path.Combine(fakeHome, "Library", "Mobile Documents", "com~apple~CloudDocs");
+        var fakeCloudStorage = Path.Combine(fakeHome, "Library", "CloudStorage");
+        var fakeGoogleDrive = Path.Combine(fakeCloudStorage, "GoogleDrive-family");
+        var fakeGoogleMyDrive = Path.Combine(fakeGoogleDrive, "My Drive");
+        var fakeOneDrive = Path.Combine(fakeCloudStorage, "OneDrive-Personal");
+
+        var probe = new MockBackupEnvironmentProbe(
+            fakeHome,
+            new HashSet<string>(StringComparer.Ordinal)
+            {
+                fakeICloud,
+                fakeCloudStorage,
+                fakeGoogleDrive,
+                fakeGoogleMyDrive,
+                fakeOneDrive,
+            });
+
+        try
+        {
+            // 1. Fresh launch -> FirstTimeOnboarding (persistent across cold restarts, NEVER auto-dismisses!)
+            var firstLaunch = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot, probe);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, firstLaunch.EvaluateStartupRoute("0.1.0"));
+
+            var secondColdLaunchWithoutCompletion = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot, probe);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, secondColdLaunchWithoutCompletion.EvaluateStartupRoute("0.1.0"));
+
+            // 2. All 6 WhatsApp-style backup choices surfaced; Innvt One Cloud Sync is Coming Soon & non-persistable
+            var locations = firstLaunch.DetectBackupLocations();
+            Assert.Equal(6, locations.Count);
+            Assert.True(locations.Single(l => l.Provider == InnvtBackupProvider.LocalOnly).IsDetected);
+            Assert.True(locations.Single(l => l.Provider == InnvtBackupProvider.AppleICloudDrive).IsDetected);
+            Assert.True(locations.Single(l => l.Provider == InnvtBackupProvider.GoogleDrive).IsDetected);
+            Assert.True(locations.Single(l => l.Provider == InnvtBackupProvider.OneDrive).IsDetected);
+            Assert.True(locations.Single(l => l.Provider == InnvtBackupProvider.CustomFolder).IsDetected);
+            var innvtOne = locations.Single(l => l.Provider == InnvtBackupProvider.InnvtOneFuture);
+            Assert.True(innvtOne.IsComingSoon);
+            Assert.False(innvtOne.IsDetected);
+
+            Assert.Throws<ArgumentException>(() =>
+                firstLaunch.CompleteOnboarding(InnvtBackupProvider.InnvtOneFuture, null, InnvtBackupCadence.Daily, "0.1.0"));
+
+            // 3. Complete onboarding -> WorkspaceReady on subsequent restarts
+            var completed = firstLaunch.CompleteOnboarding(
+                InnvtBackupProvider.AppleICloudDrive,
+                customFolderPath: null,
+                InnvtBackupCadence.Weekly,
+                currentAppVersion: "0.1.0");
+            Assert.True(completed.OnboardingCompleted);
+            Assert.Equal(PalmaOnboardingBackupCoordinator.CurrentTermsVersion, completed.TermsAcceptedVersion);
+            Assert.Equal(InnvtBackupProvider.AppleICloudDrive, completed.BackupProvider);
+            Assert.Equal(InnvtBackupCadence.Weekly, completed.BackupCadence);
+
+            var returningLaunch = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot, probe);
+            Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, returningLaunch.EvaluateStartupRoute("0.1.0"));
+            Assert.Equal(InnvtBackupProvider.AppleICloudDrive, returningLaunch.CurrentState.BackupProvider);
+
+            // 4. Version bump -> WhatsNewUpdate shown ONCE, then WorkspaceReady thereafter
+            Assert.Equal(InnvtStartupRouteDecision.WhatsNewUpdate, returningLaunch.EvaluateStartupRoute("0.2.0"));
+            returningLaunch.MarkWhatsNewSeen("0.2.0");
+
+            var afterWhatsNewLaunch = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot, probe);
+            Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, afterWhatsNewLaunch.EvaluateStartupRoute("0.2.0"));
+            Assert.Equal("0.2.0", afterWhatsNewLaunch.CurrentState.LastSeenAppVersion);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Wave33_Backup_Destination_Wires_To_Cnsa2_Innvtk1_Pqc_Archive_And_Manifest_RoundTrip()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave33-backup-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var localVaultRoot = Path.Combine(tempRoot, "vault");
+        var customDriveRoot = Path.Combine(tempRoot, "external-ssd");
+        Directory.CreateDirectory(customDriveRoot);
+
+        try
+        {
+            var crypto = new BouncyCastlePqcCryptoProvider(preferNativeNet10: true);
+            var (kemPub, kemPriv) = crypto.GenerateMlKem1024KeyPair();
+            var (sigPub, sigPriv) = crypto.GenerateSigningKeyPair(InnvtPqcSignatureAlgorithm.MlDsa87);
+            using var kemKeyPair = new InnvtPqcKeyPair(kemPub, kemPriv);
+            using var sigKeyPair = new InnvtPqcKeyPair(sigPub, sigPriv);
+
+            var coordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(
+                stateDir,
+                localVaultRoot,
+                pqcBackupService: new PalmaPqcBackupService(crypto));
+            coordinator.CompleteOnboarding(
+                InnvtBackupProvider.CustomFolder,
+                customDriveRoot,
+                InnvtBackupCadence.Weekly,
+                "0.1.0");
+
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            var writeResult = coordinator.WriteEncryptedPqcBackup(
+                graph,
+                kemKeyPair.ExportPublicKey(),
+                sigKeyPair.ExportPrivateKey(),
+                exportAudience: VisibilityCircle.ExtendedFamily,
+                scrubLivingRelatives: true);
+
+            Assert.False(writeResult.FellBackToLocalDevice);
+            Assert.Equal(InnvtBackupProvider.CustomFolder, writeResult.Provider);
+            Assert.Equal(InnvtBackupCadence.Weekly, writeResult.Cadence);
+            Assert.StartsWith(customDriveRoot, writeResult.BackupDirectory, StringComparison.Ordinal);
+            Assert.True(File.Exists(writeResult.ArchiveFilePath));
+            Assert.True(File.Exists(writeResult.ManifestFilePath));
+
+            var verified = coordinator.TryVerifyAndOpenBackupFromDirectory(
+                writeResult.BackupDirectory,
+                kemKeyPair.ExportPrivateKey(),
+                sigKeyPair.ExportPublicKey(),
+                out var manifest,
+                out var restoredGraph,
+                out var restoredGedcom,
+                out var failureReason);
+
+            Assert.True(verified, $"Expected persisted CNSA 2.0 backup to verify cleanly, failed with: {failureReason}");
+            Assert.NotNull(manifest);
+            Assert.Equal("com.palma.app", manifest!.ApplicationId);
+            Assert.Equal(InnvtBackupProvider.CustomFolder, manifest.Provider);
+            Assert.True(manifest.EncryptedAtRest);
+            Assert.NotNull(restoredGraph);
+            Assert.Equal(graph.Members.Length, restoredGraph!.Members.Length);
+            Assert.Contains("Devaki /Amma/", restoredGedcom!, StringComparison.Ordinal);
+            Assert.DoesNotContain("Aarav", restoredGedcom!, StringComparison.Ordinal);
+            Assert.DoesNotContain("Ananya", restoredGedcom!, StringComparison.Ordinal);
+            Assert.Contains(FamilyPrivacyGuard.RedactedMinorDisplayName, restoredGedcom!, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
     }
 }

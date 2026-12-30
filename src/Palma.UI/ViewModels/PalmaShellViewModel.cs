@@ -7,11 +7,13 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Presentation;
 using Palma.Core.Domain;
 using Palma.Core.Services;
 using Palma.Infrastructure.Memory;
+using Palma.Infrastructure.Storage;
 
 namespace Palma.UI.ViewModels;
 
@@ -26,6 +28,8 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     private readonly KinshipPackRegistry _packRegistry = new();
     private readonly KinshipPathResolver _pathResolver;
     private readonly FamilyMemKernelService _memKernel;
+    private readonly PalmaOnboardingBackupCoordinator _onboardingCoordinator;
+    private readonly string _effectiveAppVersion;
 
     [ObservableProperty] private string _activeNavId = "courtyard";
     [ObservableProperty] private string _activeSectionTitle = "Family Courtyard";
@@ -35,6 +39,20 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private bool _showSimulatedTrafficLights = true;
     [ObservableProperty] private bool _isCompactViewport;
     [ObservableProperty] private bool _isTabletSplitViewport;
+
+    [ObservableProperty] private InnvtStartupRouteDecision _startupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+    [ObservableProperty] private bool _isFirstRunOnboardingVisible;
+    [ObservableProperty] private bool _isWhatsNewVisible;
+    [ObservableProperty] private bool _isBackupSettingsSheetOpen;
+    [ObservableProperty] private bool _isTermsDialogOpen;
+    [ObservableProperty] private InnvtBackupProvider _selectedBackupProvider = InnvtBackupProvider.LocalOnly;
+    [ObservableProperty] private string? _backupCustomPath;
+    [ObservableProperty] private InnvtBackupCadence _selectedBackupCadence = InnvtBackupCadence.Daily;
+    [ObservableProperty] private IReadOnlyList<InnvtDetectedBackupLocation> _detectedBackupLocations = [];
+    [ObservableProperty] private string _activeBackupSummary = "This Device Only · Daily";
+    [ObservableProperty] private string _activeBackupDirectoryPreview = string.Empty;
+    [ObservableProperty] private string _backupOperationStatus =
+        "CNSA 2.0 INNVTKE1 (ML-KEM-1024 + AES-256-GCM) + ML-DSA-87 (palma-backup-v1) ready · 0 cloud bytes.";
 
     [ObservableProperty] private bool _isAskAvaOpen;
     [ObservableProperty] private bool _isQuickSearchOpen;
@@ -81,7 +99,21 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     public ObservableCollection<PalmaQuickSearchHit> QuickSearchResults { get; } = [];
 
     public PalmaShellViewModel()
+        : this(PalmaOnboardingBackupCoordinator.CreateInMemoryPreview(), evaluateStartupGate: true)
     {
+    }
+
+    public PalmaShellViewModel(
+        PalmaOnboardingBackupCoordinator onboardingCoordinator,
+        bool evaluateStartupGate = true,
+        string? appVersionOverride = null)
+    {
+        ArgumentNullException.ThrowIfNull(onboardingCoordinator);
+        _onboardingCoordinator = onboardingCoordinator;
+        _effectiveAppVersion = string.IsNullOrWhiteSpace(appVersionOverride)
+            ? PalmaOnboardingBackupCoordinator.CurrentAppVersion
+            : appVersionOverride.Trim();
+
         _pathResolver = new KinshipPathResolver(_packRegistry);
         _memKernel = FamilyMemKernelService.CreateDefault();
         _familyGraph = PalmaSampleFamily.CreateDefaultGraph();
@@ -104,8 +136,27 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         LoadLanguages();
         LoadFeedAndMilestones();
         RefreshQuickSearchResults(string.Empty);
+        InitializeOnboardingAndBackupState(evaluateStartupGate);
     }
 
+    /// <summary>
+    /// Creates a live cross-platform session (macOS, Windows, Linux, iOS, Android) whose zero-flash
+    /// 3-state startup gate (<c>FirstTimeOnboarding</c> → <c>WhatsNewUpdate</c> → <c>WorkspaceReady</c>)
+    /// is evaluated synchronously from <see cref="Innvt.Framework.Core.Onboarding.InnvtOnboardingStateStore"/>
+    /// before mounting the first visual frame.
+    /// </summary>
+    public static PalmaShellViewModel CreateForLiveSession(string? appDataRoot = null) =>
+        new(PalmaOnboardingBackupCoordinator.CreateForLiveApp(appDataRoot), evaluateStartupGate: true);
+
+    public PalmaOnboardingBackupCoordinator OnboardingCoordinator => _onboardingCoordinator;
+    public IReadOnlyList<InnvtOnboardingStoryItem> OnboardingStoryItems => PalmaOnboardingBackupCoordinator.DefaultStoryItems;
+    public string OnboardingTermsSummary => PalmaOnboardingBackupCoordinator.DefaultTermsSummary;
+    public string OnboardingFullAgreementText => PalmaOnboardingBackupCoordinator.DefaultFullAgreementText;
+    public InnvtWhatsNewRelease CurrentWhatsNewRelease => PalmaOnboardingBackupCoordinator.DefaultWhatsNewRelease;
+    public string AcceptedTermsVersionDisplay =>
+        _onboardingCoordinator.CurrentState.TermsAcceptedVersion ?? PalmaOnboardingBackupCoordinator.CurrentTermsVersion;
+
+    public bool IsWorkspaceVisible => !IsFirstRunOnboardingVisible;
     public bool IsCourtyardVisible => !IsWelcomeVisible && ActiveNavId == "courtyard";
     public bool IsTreeVisible => !IsWelcomeVisible && ActiveNavId == "tree";
     public bool IsStoriesVisible => !IsWelcomeVisible && ActiveNavId == "stories";
@@ -120,6 +171,11 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     partial void OnIsCompactViewportChanged(bool value)
     {
         OnPropertyChanged(nameof(CompactFeedColumnSpan));
+    }
+
+    partial void OnIsFirstRunOnboardingVisibleChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsWorkspaceVisible));
     }
 
     partial void OnIsDesktopWindowHostChanged(bool value)
@@ -259,9 +315,141 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [RelayCommand]
     private void CloseActiveOverlay()
     {
+        // First-run onboarding NEVER auto-dismisses via Escape or generic overlay close.
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
         IsRedactionSheetOpen = false;
+        IsBackupSettingsSheetOpen = false;
+        IsTermsDialogOpen = false;
+    }
+
+    [RelayCommand]
+    private void CompleteFirstRunOnboarding(InnvtOnboardingCompletionArgs? args)
+    {
+        var provider = args?.BackupProvider ?? SelectedBackupProvider;
+        var customPath = args is not null ? args.BackupCustomPath : BackupCustomPath;
+        var cadence = args?.BackupCadence ?? SelectedBackupCadence;
+
+        if (provider == InnvtBackupProvider.CustomFolder && string.IsNullOrWhiteSpace(customPath))
+        {
+            provider = InnvtBackupProvider.LocalOnly;
+            customPath = null;
+        }
+
+        _onboardingCoordinator.CompleteOnboarding(provider, customPath, cadence, _effectiveAppVersion);
+        SyncOnboardingAndBackupProperties();
+
+        StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+        IsFirstRunOnboardingVisible = false;
+        IsWhatsNewVisible = false;
+        SelectSection("courtyard");
+    }
+
+    [RelayCommand]
+    private void DismissWhatsNew()
+    {
+        if (_onboardingCoordinator.CurrentState.OnboardingCompleted)
+        {
+            _onboardingCoordinator.MarkWhatsNewSeen(_effectiveAppVersion);
+        }
+
+        IsWhatsNewVisible = false;
+        StartupRoute = IsFirstRunOnboardingVisible
+            ? InnvtStartupRouteDecision.FirstTimeOnboarding
+            : InnvtStartupRouteDecision.WorkspaceReady;
+    }
+
+    [RelayCommand]
+    private void OpenWhatsNew()
+    {
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+        IsRedactionSheetOpen = false;
+        IsBackupSettingsSheetOpen = false;
+        IsTermsDialogOpen = false;
+        IsWhatsNewVisible = true;
+    }
+
+    [RelayCommand]
+    private void OpenBackupSettings()
+    {
+        DetectedBackupLocations = _onboardingCoordinator.DetectBackupLocations();
+        SyncOnboardingAndBackupProperties();
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+        IsRedactionSheetOpen = false;
+        IsTermsDialogOpen = false;
+        IsWhatsNewVisible = false;
+        IsBackupSettingsSheetOpen = true;
+    }
+
+    [RelayCommand]
+    private void SaveBackupPreference()
+    {
+        if (SelectedBackupProvider == InnvtBackupProvider.CustomFolder && string.IsNullOrWhiteSpace(BackupCustomPath))
+        {
+            BackupOperationStatus = "Please enter or choose a folder path for Custom Folder backups, or pick This Device Only.";
+            return;
+        }
+
+        _onboardingCoordinator.UpdateBackupPreference(SelectedBackupProvider, BackupCustomPath, SelectedBackupCadence);
+        SyncOnboardingAndBackupProperties();
+        BackupOperationStatus = $"Backup destination saved: {ActiveBackupSummary} · CNSA 2.0 INNVTKE1 ready.";
+        IsBackupSettingsSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private void ResetBackupToLocalOnly()
+    {
+        SelectedBackupProvider = InnvtBackupProvider.LocalOnly;
+        BackupCustomPath = null;
+        _onboardingCoordinator.UpdateBackupPreference(InnvtBackupProvider.LocalOnly, null, SelectedBackupCadence);
+        SyncOnboardingAndBackupProperties();
+        BackupOperationStatus = $"Backup destination set to {ActiveBackupSummary} · CNSA 2.0 INNVTKE1 ready.";
+        IsBackupSettingsSheetOpen = false;
+    }
+
+    [RelayCommand]
+    private void OpenTermsDialog()
+    {
+        IsAskAvaOpen = false;
+        IsQuickSearchOpen = false;
+        IsRedactionSheetOpen = false;
+        IsBackupSettingsSheetOpen = false;
+        IsWhatsNewVisible = false;
+        IsTermsDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void CloseTermsDialog()
+    {
+        IsTermsDialogOpen = false;
+    }
+
+    [RelayCommand]
+    private void SelectQuickLanguage(string? languageCode)
+    {
+        if (!string.IsNullOrWhiteSpace(languageCode))
+        {
+            SelectLanguage(languageCode);
+        }
+    }
+
+    [RelayCommand]
+    private void CreatePqcBackupSnapshot()
+    {
+        var writeResult = _onboardingCoordinator.WriteSelfSignedPqcBackupSnapshot(
+            FamilyGraph,
+            exportAudience: VisibilityCircle.ExtendedFamily,
+            scrubLivingRelatives: ScrubLivingOnExport,
+            appVersion: _effectiveAppVersion);
+
+        var providerName = PalmaOnboardingBackupCoordinator.FormatProviderDisplayName(writeResult.Provider);
+        var fallbackNote = writeResult.FellBackToLocalDevice ? " (local device fallback)" : string.Empty;
+        BackupOperationStatus =
+            $"Sealed CNSA 2.0 INNVTKE1 + ML-DSA-87 backup ({PalmaPqcBackupService.SignatureContext}) → {providerName}{fallbackNote} · " +
+            $"{RedactionPreview.LivingMinorsProtectedCount} living minors scrubbed · SHA-512 {writeResult.Archive.CiphertextSha512Hex[..12]}…";
+        ExportStatusMessage = BackupOperationStatus;
     }
 
     [RelayCommand]
@@ -432,6 +620,45 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _memKernel.DisposeAsync();
+
+    private void InitializeOnboardingAndBackupState(bool evaluateStartupGate)
+    {
+        DetectedBackupLocations = _onboardingCoordinator.DetectBackupLocations();
+        SyncOnboardingAndBackupProperties();
+
+        if (!evaluateStartupGate)
+        {
+            StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+            IsFirstRunOnboardingVisible = false;
+            IsWhatsNewVisible = false;
+            return;
+        }
+
+        var route = _onboardingCoordinator.EvaluateStartupRoute(_effectiveAppVersion, hasReleaseHighlights: true);
+        StartupRoute = route;
+        IsFirstRunOnboardingVisible = route == InnvtStartupRouteDecision.FirstTimeOnboarding;
+        IsWhatsNewVisible = route == InnvtStartupRouteDecision.WhatsNewUpdate;
+        OnPropertyChanged(nameof(IsWorkspaceVisible));
+    }
+
+    private void SyncOnboardingAndBackupProperties()
+    {
+        var state = _onboardingCoordinator.CurrentState;
+        SelectedBackupProvider = state.BackupProvider;
+        BackupCustomPath = state.BackupCustomPath;
+        SelectedBackupCadence = state.BackupCadence;
+
+        var providerName = PalmaOnboardingBackupCoordinator.FormatProviderDisplayName(state.BackupProvider);
+        ActiveBackupSummary = state.BackupProvider == InnvtBackupProvider.LocalOnly
+            ? $"{providerName} · Local Vault"
+            : $"{providerName} · {state.BackupCadence}";
+
+        var (resolvedDir, fellBack) = _onboardingCoordinator.ResolveActiveBackupDirectoryWithFallback();
+        ActiveBackupDirectoryPreview = fellBack
+            ? $"{resolvedDir} (local device fallback until cloud folder is mounted)"
+            : resolvedDir;
+        OnPropertyChanged(nameof(AcceptedTermsVersionDisplay));
+    }
 
     private void RaiseVisibilityChanged()
     {

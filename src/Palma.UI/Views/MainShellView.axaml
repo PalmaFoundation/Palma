@@ -12,8 +12,9 @@
     <Border Background="{DynamicResource PalmaOrbBrass}" IsHitTestVisible="False" />
     <Border Background="{DynamicResource PalmaOrbTeal}" IsHitTestVisible="False" />
 
-    <!-- Canonical InnvtSpatialShell — ZERO local shell forks! -->
+    <!-- Canonical InnvtSpatialShell — ZERO local shell forks! Hidden during FirstRun for zero-flash startup -->
     <fw:InnvtSpatialShell x:Name="SpatialShell"
+                          IsVisible="{Binding IsWorkspaceVisible}"
                           Margin="10"
                           AppName="Palma"
                           AppIconId="home"
@@ -225,5 +226,152 @@
         </Grid>
       </fw:InnvtSpatialShell.MainContent>
     </fw:InnvtSpatialShell>
+
+    <!-- Wave 33 Layer 2: Persistent Zero-Flash First-Run Onboarding Host (NEVER auto-dismisses!) -->
+    <fw:InnvtOnboardingFlowHost x:Name="OnboardingFlowHost"
+                                IsVisible="{Binding IsFirstRunOnboardingVisible}"
+                                AppDisplayName="Palma"
+                                Headline="Connecting Generations. Uniting Families."
+                                Subtitle="Local-first family trees, elders’ voices, and reunions — encrypted on your device."
+                                StoryItems="{Binding OnboardingStoryItems}"
+                                TermsSummary="{Binding OnboardingTermsSummary}"
+                                FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                DetectedLocations="{Binding DetectedBackupLocations}"
+                                SelectedBackupProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
+                                BackupCustomPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                SelectedBackupCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
+                                QuickStartTitle="Family Language &amp; Elder Comfort"
+                                QuickStartSubtitle="Pick a starting language or Elder 1.35x Large Type — switch across all 22 Indian languages and English anytime in Settings."
+                                FinishButtonText="Enter Family Courtyard"
+                                IsSolid="{Binding IsSolidGlass}"
+                                CompleteCommand="{Binding CompleteFirstRunOnboardingCommand}"
+                                AutomationProperties.Name="Palma First-Run Onboarding Host">
+      <fw:InnvtOnboardingFlowHost.ProductQuickStartContent>
+        <StackPanel Spacing="12">
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="8">
+              <TextBlock Text="QUICK LANGUAGE PACK (22 SCHEDULED LANGUAGES + ENGLISH)"
+                         FontSize="10.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                <Button Classes="subtle compact" Content="മലയാളം" Command="{Binding SelectQuickLanguageCommand}" CommandParameter="ml-IN" />
+                <Button Classes="subtle compact" Content="हिन्दी" Command="{Binding SelectQuickLanguageCommand}" CommandParameter="hi-IN" />
+                <Button Classes="subtle compact" Content="தமிழ்" Command="{Binding SelectQuickLanguageCommand}" CommandParameter="ta-IN" />
+                <Button Classes="subtle compact" Content="తెలుగు" Command="{Binding SelectQuickLanguageCommand}" CommandParameter="te-IN" />
+                <Button Classes="subtle compact" Content="اردو (RTL)" Command="{Binding SelectQuickLanguageCommand}" CommandParameter="ur-IN" />
+                <Button Classes="subtle compact" Content="English" Command="{Binding SelectQuickLanguageCommand}" CommandParameter="en-IN" />
+              </WrapPanel>
+              <TextBlock Text="{Binding ActiveLanguageDisplay, StringFormat='Selected: {0}'}"
+                         FontSize="12" Opacity="0.82" />
+            </StackPanel>
+          </Border>
+          <Border Classes="palma-card-compact">
+            <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+              <CheckBox IsChecked="{Binding IsElderModeEnabled, Mode=OneWay}"
+                        Command="{Binding ToggleElderModeCommand}"
+                        Content="Elder-Friendly 1.35x Large Type &amp; Solid Glass" />
+              <Button Classes="subtle compact"
+                      Content="{Binding ThemeToggleLabel, StringFormat='Switch to {0} Theme'}"
+                      Command="{Binding ToggleThemeCommand}" />
+            </WrapPanel>
+          </Border>
+        </StackPanel>
+      </fw:InnvtOnboardingFlowHost.ProductQuickStartContent>
+    </fw:InnvtOnboardingFlowHost>
+
+    <!-- Wave 33 Layer 3: Version-Gated What's New Dialog (once per version bump + Settings re-entry) -->
+    <fw:InnvtWhatsNewDialog x:Name="WhatsNewDialog"
+                            IsVisible="{Binding IsWhatsNewVisible}"
+                            AppDisplayName="Palma"
+                            Release="{Binding CurrentWhatsNewRelease}"
+                            IsSolid="{Binding IsSolidGlass}"
+                            ContinueCommand="{Binding DismissWhatsNewCommand}"
+                            AutomationProperties.Name="Palma What's New Release Highlights Dialog" />
+
+    <!-- Wave 33 Layer 4: Settings Re-Entry Overlay for Backup Destination & CNSA 2.0 INNVTKE1 Backup -->
+    <Grid x:Name="BackupSettingsOverlay"
+          IsVisible="{Binding IsBackupSettingsSheetOpen}"
+          Background="{DynamicResource InnvtOverlayBrush}"
+          AutomationProperties.Name="Palma Backup Destination Settings Overlay">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Border Classes="palma-popover"
+                MaxWidth="680"
+                Margin="16"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Spacing="2">
+                <TextBlock Text="NSA CNSA 2.0 INNVTKE1 · ML-KEM-1024 + ML-DSA-87"
+                           FontSize="10.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
+                <TextBlock Text="Encrypted Family Vault Backup Destination"
+                           FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                      Command="{Binding CloseActiveOverlayCommand}"
+                      AutomationProperties.Name="Close Backup Destination Settings"
+                      MinWidth="28" MinHeight="28" />
+            </Grid>
+
+            <fw:InnvtBackupPreferenceStep x:Name="SettingsBackupPreferenceStep"
+                                          DetectedLocations="{Binding DetectedBackupLocations}"
+                                          SelectedProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
+                                          CustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                          SelectedCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
+                                          ShowBackButton="False"
+                                          ContinueButtonText="Save Backup Preference"
+                                          SetupLaterButtonText="Use This Device Only"
+                                          ContinueCommand="{Binding SaveBackupPreferenceCommand}"
+                                          SetupLaterCommand="{Binding ResetBackupToLocalOnlyCommand}" />
+
+            <Border Classes="palma-card-compact">
+              <TextBlock Text="{Binding BackupOperationStatus}" FontSize="12" TextWrapping="Wrap" />
+            </Border>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+    </Grid>
+
+    <!-- Wave 33 Layer 5: Settings Re-Entry Overlay for Terms & Family Privacy Pledge -->
+    <Grid x:Name="TermsAgreementOverlay"
+          IsVisible="{Binding IsTermsDialogOpen}"
+          Background="{DynamicResource InnvtOverlayBrush}"
+          AutomationProperties.Name="Palma Terms and Family Privacy Pledge Overlay">
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Border Classes="palma-popover"
+                MaxWidth="640"
+                Margin="16"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Center">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Spacing="2">
+                <TextBlock Text="{Binding AcceptedTermsVersionDisplay, StringFormat='ACCEPTED VERSION · {0}'}"
+                           FontSize="10.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                <TextBlock Text="Terms of Service &amp; Living-Relative Privacy Pledge"
+                           FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
+                      Command="{Binding CloseTermsDialogCommand}"
+                      AutomationProperties.Name="Close Terms and Privacy Pledge"
+                      MinWidth="28" MinHeight="28" />
+            </Grid>
+
+            <fw:InnvtExpandableAgreementCard x:Name="SettingsAgreementCard"
+                                             SummaryText="{Binding OnboardingTermsSummary}"
+                                             FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                             IsExpanded="True" />
+
+            <Button Classes="primary"
+                    Content="Done"
+                    HorizontalAlignment="Right"
+                    Command="{Binding CloseTermsDialogCommand}"
+                    AutomationProperties.Name="Dismiss Terms and Privacy Pledge" />
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+    </Grid>
   </Grid>
 </UserControl>

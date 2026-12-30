@@ -77,6 +77,55 @@
           </StackPanel>
         </Border>
       </Grid>
+
+      <!-- Wave 33 Backup Destination, What's New & Terms Re-Entry (Settings Parity) -->
+      <Border Classes="palma-card">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <StackPanel Spacing="2">
+              <TextBlock Text="ENCRYPTED BACKUP DESTINATION · NSA CNSA 2.0 INNVTKE1"
+                         FontSize="10" FontWeight="Bold"
+                         Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+              <TextBlock Text="Family Vault Backups, Terms &amp; Release Notes"
+                         FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Grid.Column="1" Classes="palma-chip-verified" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ActiveBackupSummary}" FontSize="10.5" FontWeight="Bold"
+                         Foreground="{DynamicResource PalmaVerifiedBrush}" />
+            </Border>
+          </Grid>
+
+          <Border Classes="palma-card-compact">
+            <StackPanel Spacing="4">
+              <TextBlock Text="{Binding ActiveBackupDirectoryPreview, StringFormat='Destination: {0}'}"
+                         FontSize="11.5" Opacity="0.86" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding BackupOperationStatus}"
+                         FontSize="11.5" Opacity="0.82" TextWrapping="Wrap" />
+              <TextBlock Text="Innvt One Cloud Sync: Coming Soon (future optional paid subscription delivered exclusively via Innvt Framework — free local &amp; personal cloud-folder backups stay available forever)."
+                         FontSize="11" Opacity="0.72" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
+
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+            <Button Classes="primary compact"
+                    Content="Change Backup Destination"
+                    Command="{Binding OpenBackupSettingsCommand}"
+                    AutomationProperties.Name="Open Encrypted Backup Destination Selector" />
+            <Button Classes="subtle compact"
+                    Content="Run Encrypted PQC Backup (INNVTKE1)"
+                    Command="{Binding CreatePqcBackupSnapshotCommand}"
+                    AutomationProperties.Name="Create Encrypted Post-Quantum Family Backup Now" />
+            <Button Classes="subtle compact"
+                    Content="What's New (v0.1.0)"
+                    Command="{Binding OpenWhatsNewCommand}"
+                    AutomationProperties.Name="Open Palma What's New Release Highlights" />
+            <Button Classes="subtle compact"
+                    Content="Terms &amp; Family Privacy Pledge"
+                    Command="{Binding OpenTermsDialogCommand}"
+                    AutomationProperties.Name="Open Terms and Living-Relative Privacy Pledge" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

@@ -3,9 +3,12 @@
 
 using Avalonia.Media;
 using Avalonia.Styling;
+using Innvt.Framework.Abstractions.Onboarding;
+using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Presentation;
 using SkiaSharp;
 using Palma.Desktop;
+using Palma.Infrastructure.Storage;
 using Palma.UI.ViewModels;
 using Palma.UI.Views;
 
@@ -157,5 +160,117 @@ public sealed class PalmaSpatialShellTests
         Assert.True(vm.IsStoryRecording);
         vm.ToggleMotherTonguePlaybackCommand.Execute(null);
         Assert.True(vm.IsMotherTonguePlaying);
+    }
+
+    [Fact]
+    public void Wave33_ZeroFlash_FirstRun_Onboarding_BackupChoice_WhatsNew_And_Settings_ReEntry_Work()
+    {
+        HeadlessAvaloniaHarness.EnsureInitialized();
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-ui-wave33-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var vaultRoot = Path.Combine(tempRoot, "vault");
+        var outDir = ResolveArtifactsParityDir();
+
+        try
+        {
+            // 1. FirstRun startup state: zero-flash (workspace hidden), persistent (never auto-dismisses!)
+            var coordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
+            var firstRunVm = new PalmaShellViewModel(coordinator, evaluateStartupGate: true);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, firstRunVm.StartupRoute);
+            Assert.True(firstRunVm.IsFirstRunOnboardingVisible);
+            Assert.False(firstRunVm.IsWorkspaceVisible);
+            Assert.False(firstRunVm.IsWhatsNewVisible);
+
+            // Closing transient overlays MUST NOT dismiss first-run onboarding
+            firstRunVm.CloseActiveOverlayCommand.Execute(null);
+            Assert.True(firstRunVm.IsFirstRunOnboardingVisible);
+            Assert.False(firstRunVm.IsWorkspaceVisible);
+
+            var view = new MainShellView { DataContext = firstRunVm };
+            Assert.Equal(InnvtOnboardingStep.Welcome, view.OnboardingHost.CurrentStep);
+
+            using (var welcomeBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "07-wave33-onboarding-welcome-dark-2x.png")))
+            {
+                Assert.Equal(2560, welcomeBmp.Width);
+                AssertNonBlankVisual(welcomeBmp, "Wave 33 Desktop Dark Onboarding Welcome");
+            }
+
+            // Step 2: WhatsApp-style Backup Choice on Mobile 393x852
+            view.OnboardingHost.CurrentStep = InnvtOnboardingStep.Backup;
+            using (var backupMobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 393, 852, ThemeVariant.Dark, Path.Combine(outDir, "08-wave33-onboarding-backup-mobile-2x.png")))
+            {
+                Assert.Equal(786, backupMobileBmp.Width);
+                AssertNonBlankVisual(backupMobileBmp, "Wave 33 Mobile Dark Backup Choice");
+            }
+
+            // Complete onboarding -> WorkspaceReady
+            firstRunVm.CompleteFirstRunOnboardingCommand.Execute(
+                new InnvtOnboardingCompletionArgs(
+                    InnvtBackupProvider.LocalOnly,
+                    BackupCustomPath: null,
+                    InnvtBackupCadence.Daily,
+                    TermsAccepted: true));
+            Assert.False(firstRunVm.IsFirstRunOnboardingVisible);
+            Assert.True(firstRunVm.IsWorkspaceVisible);
+            Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, firstRunVm.StartupRoute);
+
+            // 2. Version bump to 0.2.0 -> UpdateWhatsNew shown ONCE
+            var bumpedCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
+            var whatsNewVm = new PalmaShellViewModel(bumpedCoordinator, evaluateStartupGate: true, appVersionOverride: "0.2.0");
+            Assert.Equal(InnvtStartupRouteDecision.WhatsNewUpdate, whatsNewVm.StartupRoute);
+            Assert.False(whatsNewVm.IsFirstRunOnboardingVisible);
+            Assert.True(whatsNewVm.IsWorkspaceVisible);
+            Assert.True(whatsNewVm.IsWhatsNewVisible);
+
+            var whatsNewView = new MainShellView { DataContext = whatsNewVm };
+            using (var whatsNewBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                whatsNewView, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "09-wave33-whatsnew-dark-2x.png")))
+            {
+                Assert.Equal(2560, whatsNewBmp.Width);
+                AssertNonBlankVisual(whatsNewBmp, "Wave 33 Desktop Dark What's New Dialog");
+            }
+
+            whatsNewVm.DismissWhatsNewCommand.Execute(null);
+            Assert.False(whatsNewVm.IsWhatsNewVisible);
+            Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, whatsNewVm.StartupRoute);
+
+            // Subsequent launch on 0.2.0 enters Ready directly with zero What's New flash
+            var steadyCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
+            var steadyVm = new PalmaShellViewModel(steadyCoordinator, evaluateStartupGate: true, appVersionOverride: "0.2.0");
+            Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, steadyVm.StartupRoute);
+            Assert.False(steadyVm.IsFirstRunOnboardingVisible);
+            Assert.False(steadyVm.IsWhatsNewVisible);
+            Assert.True(steadyVm.IsWorkspaceVisible);
+
+            // 3. Settings Re-Entry: Backup Destination, PQC INNVTKE1 backup, What's New, and Terms
+            steadyVm.OpenBackupSettingsCommand.Execute(null);
+            Assert.True(steadyVm.IsBackupSettingsSheetOpen);
+            steadyVm.SelectedBackupCadence = InnvtBackupCadence.Weekly;
+            steadyVm.SaveBackupPreferenceCommand.Execute(null);
+            Assert.False(steadyVm.IsBackupSettingsSheetOpen);
+            Assert.Equal(InnvtBackupCadence.Weekly, steadyVm.OnboardingCoordinator.CurrentState.BackupCadence);
+
+            steadyVm.CreatePqcBackupSnapshotCommand.Execute(null);
+            Assert.Contains("INNVTKE1", steadyVm.BackupOperationStatus, StringComparison.Ordinal);
+            Assert.Contains("ML-DSA-87", steadyVm.BackupOperationStatus, StringComparison.Ordinal);
+
+            steadyVm.OpenWhatsNewCommand.Execute(null);
+            Assert.True(steadyVm.IsWhatsNewVisible);
+            steadyVm.DismissWhatsNewCommand.Execute(null);
+            Assert.False(steadyVm.IsWhatsNewVisible);
+
+            steadyVm.OpenTermsDialogCommand.Execute(null);
+            Assert.True(steadyVm.IsTermsDialogOpen);
+            steadyVm.CloseTermsDialogCommand.Execute(null);
+            Assert.False(steadyVm.IsTermsDialogOpen);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
     }
 }

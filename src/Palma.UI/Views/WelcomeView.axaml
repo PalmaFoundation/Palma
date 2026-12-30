@@ -41,10 +41,12 @@
           </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <StackPanel Orientation="Horizontal" Spacing="10">
+        <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
           <Button Classes="subtle" Content="{Binding ElderModeLabel}" Command="{Binding ToggleElderModeCommand}" />
+          <Button Classes="subtle" Content="Backup Destination" Command="{Binding OpenBackupSettingsCommand}" />
+          <Button Classes="subtle" Content="What's New" Command="{Binding OpenWhatsNewCommand}" />
           <Button Classes="primary" Content="Enter Family Courtyard →" Command="{Binding EnterCourtyardCommand}" />
-        </StackPanel>
+        </WrapPanel>
       </StackPanel>
     </Border>
   </ScrollViewer>

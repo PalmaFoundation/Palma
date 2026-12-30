@@ -212,7 +212,7 @@ public sealed class PalmaDesktopApp : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            _shellViewModel = new PalmaShellViewModel();
+            _shellViewModel = PalmaShellViewModel.CreateForLiveSession();
             _mainWindow = new MainWindow(_shellViewModel);
             desktop.MainWindow = _mainWindow;
             _lifecycleCoordinator?.AttachWindow(_mainWindow);

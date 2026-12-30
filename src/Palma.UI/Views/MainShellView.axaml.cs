@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Innvt.Framework.Avalonia.Controls;
@@ -31,6 +32,26 @@ public partial class MainShellView : UserControl
         drawerAvaMark.Name = "PART_AskAvaDrawerMark";
         drawerAvaMark.Bind(Shape.FillProperty, AskAvaDrawerTitle.GetObservable(TextBlock.ForegroundProperty));
         AskAvaDrawerMarkHost.Content = drawerAvaMark;
+
+        // Reuse Figma master 3:2 PalmaLogoSlot inside Framework Wave 33 Onboarding & What's New controls
+        OnboardingFlowHost.LogoContent = new PalmaLogoSlot
+        {
+            Name = "PART_OnboardingPalmaLogo",
+            SlotSize = 56d,
+            ShowBadgeContainer = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        WhatsNewDialog.LogoContent = new PalmaLogoSlot
+        {
+            Name = "PART_WhatsNewPalmaLogo",
+            SlotSize = 44d,
+            ShowBadgeContainer = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        OnboardingFlowHost.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
+        SettingsBackupPreferenceStep.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
 
         SpatialShell.AttachedToVisualTree += (_, _) => AttachPalmaBrandMark();
         SpatialShell.NavItemSelected += (_, args) =>
@@ -70,6 +91,10 @@ public partial class MainShellView : UserControl
     }
 
     public InnvtSpatialShell Shell => SpatialShell;
+    public InnvtOnboardingFlowHost OnboardingHost => OnboardingFlowHost;
+    public InnvtWhatsNewDialog WhatsNewOverlay => WhatsNewDialog;
+    public InnvtBackupPreferenceStep BackupSettingsStep => SettingsBackupPreferenceStep;
+    public InnvtExpandableAgreementCard TermsCard => SettingsAgreementCard;
 
     private void RebindViewModelObserver()
     {
@@ -110,7 +135,18 @@ public partial class MainShellView : UserControl
         if (DataContext is not PalmaShellViewModel vm)
             return;
 
-        if (e.Key == Key.Escape && (vm.IsQuickSearchOpen || vm.IsAskAvaOpen || vm.IsRedactionSheetOpen))
+        // First-run onboarding MUST NEVER auto-dismiss or be bypassed via Escape/shortcuts.
+        if (vm.IsFirstRunOnboardingVisible)
+            return;
+
+        if (e.Key == Key.Escape && vm.IsWhatsNewVisible)
+        {
+            vm.DismissWhatsNewCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key == Key.Escape && (vm.IsQuickSearchOpen || vm.IsAskAvaOpen || vm.IsRedactionSheetOpen || vm.IsBackupSettingsSheetOpen || vm.IsTermsDialogOpen))
         {
             vm.CloseActiveOverlayCommand.Execute(null);
             e.Handled = true;
@@ -221,5 +257,27 @@ public partial class MainShellView : UserControl
 
         SpatialShell.Margin = compact ? new Thickness(0) : new Thickness(10);
         SpatialShell.ShellCornerRadius = compact ? new CornerRadius(0) : new CornerRadius(20);
+    }
+
+    private async Task BrowseBackupFolderAsync()
+    {
+        if (DataContext is not PalmaShellViewModel vm)
+            return;
+
+        var topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel?.StorageProvider is not { CanPickFolder: true } storageProvider)
+            return;
+
+        var picked = await storageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+        {
+            Title = "Choose Encrypted Palma Backup Folder",
+            AllowMultiple = false,
+        });
+
+        var localPath = picked.FirstOrDefault()?.TryGetLocalPath();
+        if (!string.IsNullOrWhiteSpace(localPath))
+        {
+            vm.BackupCustomPath = localPath;
+        }
     }
 }

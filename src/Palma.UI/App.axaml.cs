@@ -88,10 +88,8 @@ public sealed class PalmaApp : Application
     {
         if (ApplicationLifetime is ISingleViewApplicationLifetime singleView)
         {
-            var vm = new PalmaShellViewModel
-            {
-                ShowSimulatedTrafficLights = false,
-            };
+            var vm = PalmaShellViewModel.CreateForLiveSession();
+            vm.ShowSimulatedTrafficLights = false;
             singleView.MainView = new MainShellView { DataContext = vm };
         }
         base.OnFrameworkInitializationCompleted();
