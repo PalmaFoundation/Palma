@@ -351,14 +351,18 @@ public sealed class PalmaSpatialShellTests
             Assert.True(vm.QuitWasRequested);
             Assert.Equal(1, quitCallbackCount);
 
-            // Archive & Start Fresh safely moves data and resets gate into Wave 33 First-Run Onboarding
+            // Wave 36 Zero-Garbage check: ZERO Archive & Start Fresh buttons or recovery-archives folders!
+            var recoveryButtons = view.RecoveryHost.GetLogicalDescendants().OfType<Button>().ToArray();
+            Assert.DoesNotContain(recoveryButtons, b => string.Equals(b.Name, "PART_ArchiveButton", StringComparison.Ordinal));
+            Assert.DoesNotContain(recoveryButtons, b => string.Equals(b.Content?.ToString(), "Archive & Start Fresh", StringComparison.OrdinalIgnoreCase));
+            Assert.False(Directory.Exists(Path.Combine(vaultRoot, "recovery-archives")));
+
+            // When storage becomes readable again, Retry routes cleanly back into Workspace with zero data loss!
             storageHealthy = true;
-            vm.ArchiveAndStartFreshCommand.Execute(null);
-            Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
-            Assert.True(vm.IsFirstRunOnboardingVisible);
+            vm.RetryStartupRecoveryCommand.Execute(null);
+            Assert.Equal(InnvtStartupStage.Workspace, vm.ActiveStartupStage);
+            Assert.True(vm.IsWorkspaceVisible);
             Assert.False(vm.IsStartupRecoveryVisible);
-            Assert.False(vm.IsWorkspaceVisible);
-            Assert.False(vm.OnboardingCoordinator.CurrentState.OnboardingCompleted);
         }
         finally
         {
@@ -368,7 +372,7 @@ public sealed class PalmaSpatialShellTests
     }
 
     [Fact]
-    public void Wave35_Calm_Recovery_RestoreFromBackup_Hierarchy_And_DowngradeProtection_Render_And_Work()
+    public void Wave35_And_Wave36_ZeroGarbage_Calm_Recovery_RestoreFromBackup_And_DowngradeProtection_Render_And_Work()
     {
         HeadlessAvaloniaHarness.EnsureInitialized();
 
@@ -388,7 +392,7 @@ public sealed class PalmaSpatialShellTests
             var backupResult = seeder.WriteSelfSignedPqcBackupSnapshot(PalmaSampleFamily.CreateDefaultGraph());
             Assert.True(File.Exists(backupResult.ArchiveFilePath));
 
-            // 1. Storage unreadable while backup exists -> BackupAvailable + Restore from Backup PRIMARY + calm secondary Archive
+            // 1. Storage unreadable while backup exists -> BackupAvailable + Restore from Backup PRIMARY + ZERO Archive button!
             var storageHealthy = false;
             var coordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(
                 stateDir,
@@ -401,35 +405,34 @@ public sealed class PalmaSpatialShellTests
             Assert.True(vm.CanRestoreFromBackup);
             Assert.False(string.IsNullOrWhiteSpace(vm.StartupRecoveryBackupPreview));
             Assert.True(vm.CanRetryStartupRecovery);
-            Assert.True(vm.CanArchiveAndStartFresh);
 
             var view = new MainShellView { DataContext = vm };
             Assert.True(view.RecoveryHost.CanRestoreFromBackup);
             Assert.Equal(vm.StartupRecoveryBackupPreview, view.RecoveryHost.BackupSummaryPreview);
 
-            // Verify Wave 35 calm hierarchy: Restore = primary, Retry = secondary, resting Archive = secondary (NEVER destructive!)
+            // Verify Wave 36 zero-garbage calm hierarchy: Restore = primary, Retry = secondary, Quit = enabled, ZERO Archive button!
             var buttons = view.RecoveryHost.GetLogicalDescendants()
                 .OfType<Button>()
                 .Where(b => !string.IsNullOrEmpty(b.Name))
                 .ToDictionary(b => b.Name!);
             Assert.Contains("primary", buttons["PART_RestoreBackupButton"].Classes);
             Assert.Contains("secondary", buttons["PART_RetryButton"].Classes);
-            Assert.Contains("secondary", buttons["PART_ArchiveButton"].Classes);
-            Assert.DoesNotContain("destructive", buttons["PART_ArchiveButton"].Classes);
+            Assert.False(buttons.ContainsKey("PART_ArchiveButton"));
+            Assert.False(buttons.ContainsKey("PART_ConfirmArchiveButton"));
             Assert.True(buttons["PART_QuitButton"].IsEnabled);
 
             using (var restoreDesktopBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                 view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "12-wave35-recovery-restore-backup-dark-2x.png")))
             {
                 Assert.Equal(2560, restoreDesktopBmp.Width);
-                AssertNonBlankVisual(restoreDesktopBmp, "Wave 35 Desktop Dark Restore From Backup Recovery");
+                AssertNonBlankVisual(restoreDesktopBmp, "Wave 36 Desktop Dark Restore From Backup Recovery");
             }
 
             using (var restoreMobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
                 view, 393, 852, ThemeVariant.Light, Path.Combine(outDir, "13-wave35-recovery-restore-backup-mobile-light-2x.png")))
             {
                 Assert.Equal(786, restoreMobileBmp.Width);
-                AssertNonBlankVisual(restoreMobileBmp, "Wave 35 Mobile Light Restore From Backup Recovery");
+                AssertNonBlankVisual(restoreMobileBmp, "Wave 36 Mobile Light Restore From Backup Recovery");
             }
 
             // Execute RestoreFromBackup -> verifies SHA-512 + INNVTKE1 backup and returns cleanly to Workspace!
@@ -440,7 +443,7 @@ public sealed class PalmaSpatialShellTests
             Assert.False(vm.IsStartupRecoveryVisible);
             Assert.True(File.Exists(Path.Combine(vaultRoot, "restored-from-backup.json")));
 
-            // 2. Downgrade Protection -> DowngradeRequired hides Retry, Restore & Archive while keeping Quit responsive!
+            // 2. Downgrade Protection -> DowngradeRequired hides Retry & Restore while keeping Quit responsive!
             var downgradeReport = new InnvtDatabaseMigrationReport(
                 InnvtMigrationOutcome.DowngradeDetected,
                 InitialSchemaVersion: 9,
@@ -456,11 +459,9 @@ public sealed class PalmaSpatialShellTests
             Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
             Assert.Equal(InnvtStartupRecoveryReason.DowngradeRequired, vm.StartupRecoveryReason);
             Assert.False(vm.CanRetryStartupRecovery);
-            Assert.False(vm.CanArchiveAndStartFresh);
             Assert.False(vm.CanRestoreFromBackup);
             Assert.False(buttons["PART_RetryButton"].IsVisible);
             Assert.False(buttons["PART_RestoreBackupButton"].IsVisible);
-            Assert.False(buttons["PART_ArchiveButton"].IsVisible);
             Assert.True(buttons["PART_QuitButton"].IsVisible);
             Assert.True(buttons["PART_QuitButton"].IsEnabled);
 

@@ -668,7 +668,7 @@ public sealed class PalmaCoreAndVaultTests
     }
 
     [Fact]
-    public void Wave34_ArchiveAndResetForFreshStart_And_Legacy_Terms_Guard_Work_Across_LocalSource_And_OpenSource_Contracts()
+    public void Wave34_ResetForFreshStart_And_Legacy_Terms_Guard_Work_Across_LocalSource_And_OpenSource_Contracts()
     {
         // 1. Pure OpenSource policy check (Palma.Core)
         Assert.True(PalmaOnboardingTermsPolicy.RequiresInitialTermsAcceptance(null));
@@ -702,19 +702,14 @@ public sealed class PalmaCoreAndVaultTests
             var legacyCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot);
             Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, legacyCoordinator.EvaluateStartupRoute("0.1.0"));
 
-            // Complete onboarding properly, place a sample vault file, then Archive & ResetForFreshStart()
+            // Complete onboarding properly, then verify ResetForFreshStart leaves zero garbage directories
             legacyCoordinator.CompleteOnboarding(InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, "0.1.0");
             Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, legacyCoordinator.EvaluateStartupRoute("0.1.0"));
 
-            var existingDataFile = Path.Combine(localVaultRoot, "unreadable-family.db");
-            File.WriteAllText(existingDataFile, "corrupted-test-payload");
-
-            var resetResult = legacyCoordinator.ArchiveLocalDataAndResetForFreshStart("0.1.0");
-            Assert.False(File.Exists(existingDataFile));
-            Assert.True(File.Exists(Path.Combine(resetResult.ArchiveDirectory, "unreadable-family.db")));
-            Assert.True(resetResult.ArchivedEntriesCount >= 1);
-            Assert.False(resetResult.ResetState.OnboardingCompleted);
-            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, resetResult.NextStartupRoute);
+            var resetState = legacyCoordinator.ResetForFreshStart();
+            Assert.False(resetState.OnboardingCompleted);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, legacyCoordinator.EvaluateStartupRoute("0.1.0"));
+            Assert.False(Directory.Exists(Path.Combine(localVaultRoot, "recovery-archives")));
 
             // Re-opening from disk MUST deterministically route to FirstTimeOnboarding
             var afterResetCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot);
@@ -851,7 +846,7 @@ public sealed class PalmaCoreAndVaultTests
 
         try
         {
-            // 1. Fresh encrypted SQLCipher vault -> automatic v0 -> v2 migration with pre-migration snapshot
+            // 1. Fresh encrypted SQLCipher vault -> automatic v0 -> v2 migration with Wave 36 zero-garbage cleanup!
             var vault = new PalmaVaultStore(dbPath, "wave35-nilavilakku-passphrase");
             await vault.InitializeAsync(ct);
 
@@ -861,9 +856,10 @@ public sealed class PalmaCoreAndVaultTests
             Assert.Equal(PalmaVaultStore.CurrentSchemaVersion, vault.LastMigrationReport.FinalSchemaVersion);
             Assert.Equal([1, 2], vault.LastMigrationReport.AppliedVersions);
             Assert.True(vault.LastMigrationReport.IntegrityCheckPassed);
-            Assert.False(string.IsNullOrWhiteSpace(vault.LastMigrationReport.PreMigrationSnapshotPath));
-            Assert.True(File.Exists(vault.LastMigrationReport.PreMigrationSnapshotPath!));
+            // Wave 36 DeleteTemporarySnapshotAfterVerifiedSuccess=true: ZERO leftover snapshot files or empty directory!
+            Assert.Null(vault.LastMigrationReport.PreMigrationSnapshotPath);
             Assert.False(string.IsNullOrWhiteSpace(vault.LastMigrationReport.PreMigrationSnapshotSha384));
+            Assert.False(Directory.Exists(vault.SnapshotDirectory));
 
             // Seed real family data into the encrypted v2 database
             var graph = PalmaSampleFamily.CreateDefaultGraph();
@@ -888,7 +884,7 @@ public sealed class PalmaCoreAndVaultTests
             Assert.Equal(graph.Members[0].MemberId, restoredGraph.Members[0].MemberId);
             Assert.Single(restoredGraph.OralStories);
 
-            // 3. Rolling snapshot retention (last 3 snapshots kept across repeated upgrades)
+            // 3. Opt-in rolling snapshot retention (when DeleteTemporarySnapshotAfterVerifiedSuccess=false, keeps <= 3)
             var rollingSteps = new List<IInnvtDatabaseMigration>(PalmaVaultStore.CreateCanonicalMigrations());
             for (var ver = 3; ver <= 6; ver++)
             {
@@ -897,7 +893,11 @@ public sealed class PalmaCoreAndVaultTests
                     $"palma_step_v{ver}",
                     $"Additive step v{ver}",
                     $"CREATE TABLE IF NOT EXISTS palma_ext_v{ver} (id INTEGER PRIMARY KEY);"));
-                var stepReport = await reopenedAfterFailure.MigrateAsync(rollingSteps, maxRetainedSnapshots: 3, ct: ct);
+                var stepReport = await reopenedAfterFailure.MigrateAsync(
+                    rollingSteps,
+                    maxRetainedSnapshots: 3,
+                    deleteTemporarySnapshotAfterVerifiedSuccess: false,
+                    ct: ct);
                 Assert.Equal(InnvtMigrationOutcome.Migrated, stepReport.Outcome);
                 Assert.Equal(ver, stepReport.FinalSchemaVersion);
             }
@@ -914,11 +914,9 @@ public sealed class PalmaCoreAndVaultTests
 
             var downgradeDescriptor = PalmaOnboardingBackupCoordinator.BuildRecoveryDescriptorForMigrationReport(
                 downgradeEx.Report,
-                discoveredBackup: null,
-                archiveRootBase: tempRoot);
+                discoveredBackup: null);
             Assert.Equal(InnvtStartupRecoveryReason.DowngradeRequired, downgradeDescriptor.Reason);
             Assert.False(downgradeDescriptor.CanRetry);
-            Assert.False(downgradeDescriptor.CanArchiveAndStartFresh);
             Assert.False(downgradeDescriptor.CanRestoreFromBackup);
 
             // 5. Legacy pre-Wave-35 Palma vault upgrade (family_members exists, user_version == 0, no ledger)
@@ -986,8 +984,9 @@ public sealed class PalmaCoreAndVaultTests
 
             var rekeyReport = await vault.RekeyAsync("rotated-passphrase-v2", ct);
             Assert.True(rekeyReport.IntegrityCheckPassed);
-            Assert.NotNull(rekeyReport.PreMigrationSnapshotPath);
-            Assert.True(File.Exists(rekeyReport.PreMigrationSnapshotPath!));
+            // Wave 36 zero-garbage cleanup: temporary pre-rekey snapshot & empty directory deleted after verified success!
+            Assert.Null(rekeyReport.PreMigrationSnapshotPath);
+            Assert.False(Directory.Exists(vault.SnapshotDirectory));
 
             // Old passphrase MUST fail; new passphrase opens intact encrypted records!
             var oldKeyVault = new PalmaVaultStore(dbPath, "initial-passphrase-v1");
@@ -1040,6 +1039,9 @@ public sealed class PalmaCoreAndVaultTests
             Assert.Equal(InnvtContractMigrationOutcome.Migrated, ossMigrateReport.Outcome);
             Assert.Equal([1, 2], ossMigrateReport.AppliedVersions);
             Assert.True(ossMigrateReport.IntegrityCheckPassed);
+            // Wave 36 OpenSource contract parity: zero leftover temporary snapshots after verified success!
+            Assert.Null(ossMigrateReport.PreMigrationSnapshotPath);
+            Assert.False(Directory.Exists(Path.Combine(tempRoot, InnvtContractDatabaseMigrationSnapshotGuard.DefaultSnapshotFolderName)));
 
             // OpenSource rollback on failing v3 preserves n1 intact
             var ossFailReport = await ossRunner.MigrateAsync(

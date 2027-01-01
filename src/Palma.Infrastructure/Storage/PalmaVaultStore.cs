@@ -267,14 +267,16 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
     }
 
     /// <summary>
-    /// Executes Wave 35 automatic zero-loss forward schema migrations via Innvt Framework's shared
+    /// Executes Wave 35/36 automatic zero-loss forward schema migrations via Innvt Framework's shared
     /// migration runner: downgrade protection first, historical SHA-384 checksum validation,
-    /// <c>PRAGMA wal_checkpoint(TRUNCATE)</c>, pre/post <c>PRAGMA integrity_check(1)</c>, atomic
-    /// <c>.pre-v*.bak</c> + <c>.sha384.json</c> snapshots (retaining last 3), and automatic restore on failure.
+    /// <c>PRAGMA wal_checkpoint(TRUNCATE)</c>, pre/post <c>PRAGMA integrity_check(1)</c>, automatic
+    /// rollback/restore on failure, and zero-garbage cleanup (<c>DeleteTemporarySnapshotAfterVerifiedSuccess = true</c>)
+    /// immediately after verified success.
     /// </summary>
     public async Task<MigrationReport> MigrateAsync(
         IEnumerable<IDatabaseMigration>? migrations = null,
         int maxRetainedSnapshots = MigrationOptions.DefaultMaxRetainedSnapshots,
+        bool deleteTemporarySnapshotAfterVerifiedSuccess = true,
         CancellationToken ct = default)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -289,7 +291,7 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
 
             await using var conn = await OpenEncryptedConnectionAsync(ct).ConfigureAwait(false);
             var runner = new MigrationRunner();
-            var options = BuildMigrationOptions(maxRetainedSnapshots);
+            var options = BuildMigrationOptions(maxRetainedSnapshots, deleteTemporarySnapshotAfterVerifiedSuccess);
             var steps = migrations ?? CreateCanonicalMigrations();
 
             var report = await runner.MigrateAsync(conn, options, steps, ct).ConfigureAwait(false);
@@ -719,7 +721,9 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
             await InitializeAsync(ct).ConfigureAwait(false);
     }
 
-    private MigrationOptions BuildMigrationOptions(int maxRetainedSnapshots) => new()
+    private MigrationOptions BuildMigrationOptions(
+        int maxRetainedSnapshots,
+        bool deleteTemporarySnapshotAfterVerifiedSuccess = true) => new()
     {
         ApplicationId = ApplicationId,
         CurrentAppVersion = _currentAppVersion,
@@ -727,6 +731,7 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
         SnapshotDirectory = _snapshotDirectory,
         MaxRetainedSnapshots = Math.Max(1, maxRetainedSnapshots),
         RequireIntegrityCheckBeforeAndAfter = true,
+        DeleteTemporarySnapshotAfterVerifiedSuccess = deleteTemporarySnapshotAfterVerifiedSuccess,
         LegacyBaselineVersionProbeAsync = ProbeLegacySchemaVersionAsync,
         PrepareDatabaseFileReplacementAsync = static _ =>
         {

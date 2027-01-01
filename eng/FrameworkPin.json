@@ -4,11 +4,21 @@
   "applicationId": "com.palma.app",
   "snapName": "palma",
   "figmaFileKey": "GALFlbBm5JNJlBMMx0Upny",
-  "frameworkWave": "Wave 35 / 2027-01-01 Zero-Loss Automatic DB Migrations, Rekeying, Custody Upgrade & Calm Recovery Restore Lockstep (Framework fe7094fd — .NET 10.0.405 + Xcode 27.3 + InnvtDatabaseMigrationRunner/SnapshotGuard/RekeyCoordinator + CustodyUpgradeMasterKeyProvider + OpenSource InnvtContractDatabaseMigration* parity + InnvtStartupRecoveryHost RestoreFromBackup & DowngradeRequired)",
-  "frameworkPublicSourceJsonSha256": "0d11bcf45c9ddc9c080eaa0bb58836d3258c167208be71e7f96ce939e2ea39e3",
-  "frameworkPublicSourceBytes": 177113,
-  "frameworkPublicSourceFileCount": 912,
+  "frameworkWave": "Wave 36 / 2027-01-01 Zero-Garbage Recovery (Archive & Start Fresh Permanently Removed + DeleteTemporarySnapshotAfterVerifiedSuccess=true) & .NET 10.0.405 Lockstep (Framework 0c70924d)",
+  "frameworkPublicSourceJsonSha256": "d7d7c075873939f8dcb6bb31c3f641dc49f3ac8b0cf9da6373ea6e75def3812c",
+  "frameworkPublicSourceBytes": 176935,
+  "frameworkPublicSourceFileCount": 911,
   "frameworkPublicSourceExcludedCount": 22,
+  "wave36ZeroGarbageRecovery": {
+    "archiveAndStartFreshRemoved": true,
+    "deleteTemporarySnapshotAfterVerifiedSuccess": true,
+    "allowedRecoveryActions": [
+      "TryAgain",
+      "RestoreFromBackup",
+      "KeepExistingWorkspace",
+      "Quit"
+    ]
+  },
   "wave35MigrationAndCustodyControls": [
     "InnvtDatabaseMigrationRunner",
     "InnvtDatabaseMigrationSnapshotGuard",

@@ -27,31 +27,19 @@ public sealed record PalmaDiscoveredBackup(
     string? ExpectedSha384Hex = null);
 
 /// <summary>
-/// Calm single-surface startup recovery descriptor pairing plain-English user copy (zero raw
-/// storage/crypto jargon) with collapsed technical diagnostics and Wave 35 restore/downgrade flags
-/// for <c>InnvtStartupRecoveryHost</c>.
+/// Calm single-surface zero-garbage startup recovery descriptor pairing plain-English user copy
+/// (zero raw storage/crypto jargon) with collapsed technical diagnostics and Wave 36 restore/downgrade
+/// flags for <c>InnvtStartupRecoveryHost</c>.
 /// </summary>
 public sealed record PalmaStartupRecoveryDescriptor(
     InnvtStartupRecoveryReason Reason,
     string ErrorTitle,
     string ErrorSummary,
     string DetailDiagnostics,
-    string ArchiveDestinationPreview,
     bool CanRetry = true,
-    bool CanArchiveAndStartFresh = true,
     bool CanRestoreFromBackup = false,
     string? BackupSummaryPreview = null,
     string? BackupSourcePath = null);
-
-/// <summary>
-/// Receipt produced after archiving unreadable local files and resetting onboarding via
-/// <see cref="IInnvtOnboardingGate.ResetForFreshStart"/>.
-/// </summary>
-public sealed record PalmaArchiveResetResult(
-    string ArchiveDirectory,
-    int ArchivedEntriesCount,
-    InnvtOnboardingState ResetState,
-    InnvtStartupRouteDecision NextStartupRoute);
 
 /// <summary>
 /// Result produced after writing a CNSA 2.0 encrypted family-tree archive (<c>INNVTKE1</c> +
@@ -123,7 +111,7 @@ public sealed class PalmaOnboardingBackupCoordinator
 
     public const string CalmRecoveryTitle = "We couldn't open your saved family space";
     public const string CalmRecoverySummary =
-        "Palma couldn't open your saved family data on this device right now. Your existing files are safe and unchanged. Try again, safely archive them to start fresh, or quit.";
+        "Palma couldn't open your saved family data on this device right now. Your existing files are safe and unchanged. Try again, restore from a backup, or quit.";
 
     public const string DowngradeRecoveryTitle = "Update Palma to open your saved family space";
     public const string DowngradeRecoverySummary =
@@ -456,7 +444,6 @@ public sealed class PalmaOnboardingBackupCoordinator
                 recoveryDescriptor = BuildCalmRecoveryDescriptor(
                     backup is not null ? InnvtStartupRecoveryReason.BackupAvailable : InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
                     technicalDiagnostics: $"reason=ProfileCorruptOrLocked; appId=com.palma.app; stateDir={_stateDirectory ?? "(in-memory)"}; localRoot={_localBackupRoot}; backupFound={backup is not null}; detail=storage_health_probe_failed",
-                    archiveRootBase: _localBackupRoot,
                     discoveredBackup: backup);
                 return false;
             }
@@ -480,25 +467,22 @@ public sealed class PalmaOnboardingBackupCoordinator
             recoveryDescriptor = BuildCalmRecoveryDescriptor(
                 backup is not null ? InnvtStartupRecoveryReason.BackupAvailable : InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
                 technicalDiagnostics: $"reason=ProfileCorruptOrLocked; appId=com.palma.app; exception={ex.GetType().Name}; message={ex.Message}",
-                archiveRootBase: _localBackupRoot,
                 discoveredBackup: backup);
             return false;
         }
     }
 
     /// <summary>
-    /// Maps a Wave 35 <see cref="InnvtDatabaseMigrationReport"/> into a calm, jargon-free recovery
-    /// descriptor, hiding retry and archive actions on <see cref="InnvtMigrationOutcome.DowngradeDetected"/>
-    /// so newer user data is never overwritten.
+    /// Maps a Wave 35/36 <see cref="InnvtDatabaseMigrationReport"/> into a calm, jargon-free,
+    /// zero-garbage recovery descriptor, hiding retry/restore on
+    /// <see cref="InnvtMigrationOutcome.DowngradeDetected"/> so newer user data is never overwritten.
     /// </summary>
     public static PalmaStartupRecoveryDescriptor BuildRecoveryDescriptorForMigrationReport(
         InnvtDatabaseMigrationReport report,
-        PalmaDiscoveredBackup? discoveredBackup = null,
-        string? archiveRootBase = null)
+        PalmaDiscoveredBackup? discoveredBackup = null)
     {
         ArgumentNullException.ThrowIfNull(report);
 
-        var archivePreview = FormatArchivePreview(archiveRootBase);
         return report.Outcome switch
         {
             InnvtMigrationOutcome.DowngradeDetected => new PalmaStartupRecoveryDescriptor(
@@ -507,9 +491,7 @@ public sealed class PalmaOnboardingBackupCoordinator
                 ErrorSummary: DowngradeRecoverySummary,
                 DetailDiagnostics:
                     $"reason=DowngradeRequired; outcome={report.Outcome}; dbSchema=v{report.InitialSchemaVersion}; appId=com.palma.app; detail={report.DiagnosticMessage}",
-                ArchiveDestinationPreview: archivePreview,
                 CanRetry: false,
-                CanArchiveAndStartFresh: false,
                 CanRestoreFromBackup: false,
                 BackupSummaryPreview: null,
                 BackupSourcePath: null),
@@ -520,9 +502,7 @@ public sealed class PalmaOnboardingBackupCoordinator
                 ErrorSummary: MigrationRestoredSummary,
                 DetailDiagnostics:
                     $"reason=MigrationFailedRestored; outcome={report.Outcome}; initialSchema=v{report.InitialSchemaVersion}; restored={report.RestoredFromSnapshot}; snapshotSha384={report.PreMigrationSnapshotSha384 ?? "none"}; detail={report.DiagnosticMessage}",
-                ArchiveDestinationPreview: archivePreview,
                 CanRetry: true,
-                CanArchiveAndStartFresh: true,
                 CanRestoreFromBackup: discoveredBackup is not null,
                 BackupSummaryPreview: discoveredBackup?.SummaryPreview,
                 BackupSourcePath: discoveredBackup?.FilePath),
@@ -533,7 +513,6 @@ public sealed class PalmaOnboardingBackupCoordinator
                     : InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
                 technicalDiagnostics:
                     $"reason={report.Outcome}; initialSchema=v{report.InitialSchemaVersion}; integrityPassed={report.IntegrityCheckPassed}; appId=com.palma.app; detail={report.DiagnosticMessage}",
-                archiveRootBase: archiveRootBase,
                 discoveredBackup: discoveredBackup),
         };
     }
@@ -541,20 +520,18 @@ public sealed class PalmaOnboardingBackupCoordinator
     public static PalmaStartupRecoveryDescriptor BuildCalmRecoveryDescriptor(
         InnvtStartupRecoveryReason reason,
         string technicalDiagnostics,
-        string? archiveRootBase = null,
         PalmaDiscoveredBackup? discoveredBackup = null)
     {
-        var archivePreview = FormatArchivePreview(archiveRootBase);
-        var (title, summary, canRetry, canArchive) = reason switch
+        var (title, summary, canRetry) = reason switch
         {
             InnvtStartupRecoveryReason.DowngradeRequired =>
-                (DowngradeRecoveryTitle, DowngradeRecoverySummary, false, false),
+                (DowngradeRecoveryTitle, DowngradeRecoverySummary, false),
             InnvtStartupRecoveryReason.MigrationFailedRestored =>
-                (MigrationRestoredTitle, MigrationRestoredSummary, true, true),
+                (MigrationRestoredTitle, MigrationRestoredSummary, true),
             InnvtStartupRecoveryReason.BackupAvailable =>
-                (BackupAvailableTitle, BackupAvailableSummary, true, true),
+                (BackupAvailableTitle, BackupAvailableSummary, true),
             _ =>
-                (CalmRecoveryTitle, CalmRecoverySummary, true, true),
+                (CalmRecoveryTitle, CalmRecoverySummary, true),
         };
 
         var allowRestore = discoveredBackup is not null && reason != InnvtStartupRecoveryReason.DowngradeRequired;
@@ -565,9 +542,7 @@ public sealed class PalmaOnboardingBackupCoordinator
             DetailDiagnostics: string.IsNullOrWhiteSpace(technicalDiagnostics)
                 ? $"reason={reason}; appId=com.palma.app"
                 : technicalDiagnostics.Trim(),
-            ArchiveDestinationPreview: archivePreview,
             CanRetry: canRetry,
-            CanArchiveAndStartFresh: canArchive,
             CanRestoreFromBackup: allowRestore,
             BackupSummaryPreview: allowRestore ? discoveredBackup!.SummaryPreview : null,
             BackupSourcePath: allowRestore ? discoveredBackup!.FilePath : null);
@@ -677,12 +652,6 @@ public sealed class PalmaOnboardingBackupCoordinator
         }
     }
 
-    private static string FormatArchivePreview(string? archiveRootBase) =>
-        Path.Combine(
-            string.IsNullOrWhiteSpace(archiveRootBase) ? "LocalAppData" : Path.GetFileName(Path.TrimEndingDirectorySeparator(archiveRootBase)),
-            "recovery-archives",
-            "palma-recovery-<timestamp>");
-
     private static string? TryReadSnapshotManifestSha384(string snapshotFilePath)
     {
         if (!snapshotFilePath.EndsWith(".bak", StringComparison.OrdinalIgnoreCase))
@@ -708,65 +677,6 @@ public sealed class PalmaOnboardingBackupCoordinator
         {
             return null;
         }
-    }
-
-    /// <summary>
-    /// Safely moves existing local data files into a timestamped <c>recovery-archives</c> folder
-    /// (never deleting user files) and invokes <see cref="IInnvtOnboardingGate.ResetForFreshStart"/>
-    /// so the app immediately enters Wave 33 first-run visual onboarding.
-    /// </summary>
-    public PalmaArchiveResetResult ArchiveLocalDataAndResetForFreshStart(
-        string? currentAppVersion = null,
-        DateTimeOffset? timestampUtc = null)
-    {
-        var stamp = (timestampUtc ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("yyyyMMdd-HHmmss");
-        var archiveRoot = Path.Combine(_localBackupRoot, "recovery-archives");
-        var archiveDir = Path.Combine(archiveRoot, $"palma-recovery-{stamp}");
-        Directory.CreateDirectory(archiveDir);
-        EnsureTargetIsNotSymlink(archiveRoot);
-        EnsureTargetIsNotSymlink(archiveDir);
-
-        var archivedCount = 0;
-        if (Directory.Exists(_localBackupRoot))
-        {
-            foreach (var entry in Directory.EnumerateFileSystemEntries(_localBackupRoot))
-            {
-                var leaf = Path.GetFileName(entry);
-                if (string.Equals(leaf, "recovery-archives", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                EnsureTargetIsNotSymlink(entry);
-                var dest = Path.Combine(archiveDir, leaf);
-                if (Directory.Exists(entry))
-                {
-                    Directory.Move(entry, dest);
-                    archivedCount++;
-                }
-                else if (File.Exists(entry))
-                {
-                    File.Move(entry, dest, overwrite: true);
-                    archivedCount++;
-                }
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(_stateDirectory) && Directory.Exists(_stateDirectory))
-        {
-            var stateArchiveDir = Path.Combine(archiveDir, "state-backup");
-            foreach (var file in Directory.EnumerateFiles(_stateDirectory))
-            {
-                EnsureTargetIsNotSymlink(file);
-                Directory.CreateDirectory(stateArchiveDir);
-                File.Copy(file, Path.Combine(stateArchiveDir, Path.GetFileName(file)), overwrite: true);
-                archivedCount++;
-            }
-        }
-
-        var resetState = _gate.ResetForFreshStart();
-        var nextRoute = EvaluateStartupRoute(currentAppVersion, hasReleaseHighlights: true);
-        return new PalmaArchiveResetResult(archiveDir, archivedCount, resetState, nextRoute);
     }
 
     public string ResolveBackupDirectory(InnvtBackupProvider provider, string? customFolderPath = null) =>

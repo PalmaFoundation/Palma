@@ -49,9 +49,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private string _startupRecoveryTitle = PalmaOnboardingBackupCoordinator.CalmRecoveryTitle;
     [ObservableProperty] private string _startupRecoverySummary = PalmaOnboardingBackupCoordinator.CalmRecoverySummary;
     [ObservableProperty] private string? _startupRecoveryDiagnostics;
-    [ObservableProperty] private string? _startupRecoveryArchivePreview;
     [ObservableProperty] private bool _canRetryStartupRecovery = true;
-    [ObservableProperty] private bool _canArchiveAndStartFresh = true;
     [ObservableProperty] private bool _canRestoreFromBackup;
     [ObservableProperty] private string? _startupRecoveryBackupPreview;
     [ObservableProperty] private string? _startupRecoveryBackupSourcePath;
@@ -415,9 +413,9 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Enters the calm single-surface Wave 34/35 <c>InnvtStartupRecoveryHost</c> stage while hiding
-    /// workspace panes cleanly, keeping technical details collapsed by default, and applying calm
-    /// restore/downgrade action hierarchy.
+    /// Enters the calm single-surface Wave 36 zero-garbage <c>InnvtStartupRecoveryHost</c> stage
+    /// while hiding workspace panes cleanly, keeping technical details collapsed by default, and
+    /// surfacing only calm non-destructive recovery actions.
     /// </summary>
     public void EnterStartupRecovery(PalmaStartupRecoveryDescriptor descriptor)
     {
@@ -426,9 +424,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         StartupRecoveryTitle = descriptor.ErrorTitle;
         StartupRecoverySummary = descriptor.ErrorSummary;
         StartupRecoveryDiagnostics = descriptor.DetailDiagnostics;
-        StartupRecoveryArchivePreview = descriptor.ArchiveDestinationPreview;
         CanRetryStartupRecovery = descriptor.CanRetry;
-        CanArchiveAndStartFresh = descriptor.CanArchiveAndStartFresh;
         CanRestoreFromBackup = descriptor.CanRestoreFromBackup;
         StartupRecoveryBackupPreview = descriptor.BackupSummaryPreview;
         StartupRecoveryBackupSourcePath = descriptor.BackupSourcePath;
@@ -439,8 +435,8 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Maps a Wave 35 <see cref="InnvtDatabaseMigrationReport"/> directly into calm startup recovery
-    /// (including <see cref="InnvtStartupRecoveryReason.DowngradeRequired"/> and
+    /// Maps a Wave 35/36 <see cref="InnvtDatabaseMigrationReport"/> directly into calm zero-garbage
+    /// startup recovery (including <see cref="InnvtStartupRecoveryReason.DowngradeRequired"/> and
     /// <see cref="InnvtStartupRecoveryReason.MigrationFailedRestored"/>).
     /// </summary>
     public void EnterStartupRecoveryForMigrationReport(InnvtDatabaseMigrationReport report)
@@ -449,8 +445,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         var discoveredBackup = _onboardingCoordinator.DiscoverLatestBackup();
         var descriptor = PalmaOnboardingBackupCoordinator.BuildRecoveryDescriptorForMigrationReport(
             report,
-            discoveredBackup,
-            _onboardingCoordinator.LocalBackupRoot);
+            discoveredBackup);
         EnterStartupRecovery(descriptor);
     }
 
@@ -474,9 +469,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         StartupRecoveryTitle = recovery.ErrorTitle;
         StartupRecoverySummary = recovery.ErrorSummary;
         StartupRecoveryDiagnostics = recovery.DetailDiagnostics;
-        StartupRecoveryArchivePreview = recovery.ArchiveDestinationPreview;
         CanRetryStartupRecovery = recovery.CanRetry;
-        CanArchiveAndStartFresh = recovery.CanArchiveAndStartFresh;
         CanRestoreFromBackup = recovery.CanRestoreFromBackup;
         StartupRecoveryBackupPreview = recovery.BackupSummaryPreview;
         StartupRecoveryBackupSourcePath = recovery.BackupSourcePath;
@@ -519,27 +512,6 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
 
             StartupRecoveryStatusMessage = restoreMessage;
             ActiveStartupStage = InnvtStartupStage.StartupRecovery;
-        }
-        finally
-        {
-            IsStartupRecoveryBusy = false;
-            StartupRecoveryBusyMessage = null;
-        }
-    }
-
-    [RelayCommand]
-    private void ArchiveAndStartFresh()
-    {
-        IsStartupRecoveryBusy = true;
-        StartupRecoveryBusyMessage = "Safely archiving existing files and preparing a clean setup…";
-        try
-        {
-            var result = _onboardingCoordinator.ArchiveLocalDataAndResetForFreshStart(_effectiveAppVersion);
-            SyncOnboardingAndBackupProperties();
-            StartupRecoveryDiagnostics = null;
-            StartupRecoveryStatusMessage = null;
-            StartupRoute = result.NextStartupRoute;
-            ActiveStartupStage = InnvtStartupStage.FirstTimeOnboarding;
         }
         finally
         {

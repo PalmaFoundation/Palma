@@ -378,20 +378,22 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("SharedServices", agentsMd, StringComparison.Ordinal);
         Assert.Contains("Exclusive Gateway", agentsMd, StringComparison.Ordinal);
 
-        // Canonical pre-push-zero-leak.sh SHA-256 synced across App & Website
-        const string expectedPrePushSha = "402b5e4d01e9e6a5919ff32abdd619f9b9f288d7e1964e4e3eb15f9ea9e32e55";
+        // Canonical pre-push-zero-leak.sh SHA-256 synced in Repositories/App (matches Innvt/GitHub template)
+        const string expectedAppPrePushSha = "6b541329f9a27d83509682024d27158f96aa9e6367c9758922b15ec9dd61d909";
         foreach (var hookPath in new[]
         {
             Path.Combine(appRoot, ".github", "hooks", "pre-push-zero-leak.sh"),
             Path.Combine(appRoot, ".githooks", "pre-push"),
-            Path.Combine(websiteRoot, ".github", "hooks", "pre-push-zero-leak.sh"),
-            Path.Combine(websiteRoot, ".githooks", "pre-push"),
         })
         {
             Assert.True(File.Exists(hookPath), $"Expected pre-push hook at {hookPath}");
             var actualHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(hookPath)));
-            Assert.Equal(expectedPrePushSha, actualHash);
+            Assert.Equal(expectedAppPrePushSha, actualHash);
         }
+
+        // Website pre-push hook presence preserved (Website repo stays untouched during App-only waves)
+        Assert.True(File.Exists(Path.Combine(websiteRoot, ".github", "hooks", "pre-push-zero-leak.sh")));
+        Assert.True(File.Exists(Path.Combine(websiteRoot, ".githooks", "pre-push")));
     }
 
     [Fact]
@@ -438,15 +440,51 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("InnvtContractDatabaseRekeyCoordinator", vaultStoreCs, StringComparison.Ordinal);
         Assert.Contains("conn.StateChange +=", vaultStoreCs, StringComparison.Ordinal);
 
-        // Wave 35 calm startup recovery RestoreFromBackup + DowngradeRequired bindings
+        // Wave 35/36 calm startup recovery RestoreFromBackup + DowngradeRequired bindings (ZERO Archive & Start Fresh!)
         Assert.Contains("CanRestoreFromBackup=\"{Binding CanRestoreFromBackup}\"", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("BackupSummaryPreview=\"{Binding StartupRecoveryBackupPreview}\"", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("RestoreFromBackupCommand=\"{Binding RestoreFromBackupCommand}\"", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("CanRetry=\"{Binding CanRetryStartupRecovery}\"", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("CanArchiveAndStartFresh=\"{Binding CanArchiveAndStartFresh}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("DeleteTemporarySnapshotAfterVerifiedSuccess", vaultStoreCs, StringComparison.Ordinal);
 
-        // All Wave 35 visible recovery copy MUST stay strictly jargon-free
+        // Wave 36 Zero-Garbage Recovery Mandate: ZERO Archive & Start Fresh / recovery-archives / lost-key anywhere in src/!
+        var forbiddenWave36Tokens = new[]
+        {
+            "ArchiveAndStartFresh",
+            "Archive & Start Fresh",
+            "PART_ArchiveButton",
+            "PART_ArchiveConfirmBanner",
+            "CanArchiveAndStartFresh",
+            "ArchiveDestinationPreview",
+            "ArchiveLocalDataAndResetForFreshStart",
+            "recovery-archives",
+            "lost-key",
+            "ProfileArchiveCoordinator",
+            "safely archive",
+        };
+        var archiveViolations = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is ".cs" or ".axaml" or ".csproj")
+            {
+                var content = File.ReadAllText(file);
+                foreach (var token in forbiddenWave36Tokens)
+                {
+                    if (content.Contains(token, StringComparison.OrdinalIgnoreCase))
+                    {
+                        archiveViolations.Add($"{Path.GetRelativePath(appRoot, file)} contains forbidden Wave 36 token '{token}'");
+                    }
+                }
+            }
+        }
+
+        Assert.Empty(archiveViolations);
+
+        // All Wave 35/36 visible recovery copy MUST stay strictly jargon-free
         var wave35Copy = string.Join(" ",
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.CalmRecoveryTitle,
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.CalmRecoverySummary,
             Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.DowngradeRecoveryTitle,
             Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.DowngradeRecoverySummary,
             Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.MigrationRestoredTitle,
