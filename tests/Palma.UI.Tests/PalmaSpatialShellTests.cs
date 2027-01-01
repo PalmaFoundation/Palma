@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Palma / Innvt contributors.
 
+using Avalonia.Controls;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Avalonia.Presentation;
 using SkiaSharp;
+using Palma.Core.Services;
 using Palma.Desktop;
 using Palma.Infrastructure.Storage;
 using Palma.UI.ViewModels;
@@ -355,6 +359,122 @@ public sealed class PalmaSpatialShellTests
             Assert.False(vm.IsStartupRecoveryVisible);
             Assert.False(vm.IsWorkspaceVisible);
             Assert.False(vm.OnboardingCoordinator.CurrentState.OnboardingCompleted);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Wave35_Calm_Recovery_RestoreFromBackup_Hierarchy_And_DowngradeProtection_Render_And_Work()
+    {
+        HeadlessAvaloniaHarness.EnsureInitialized();
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-ui-wave35-recovery-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var vaultRoot = Path.Combine(tempRoot, "vault");
+        var outDir = ResolveArtifactsParityDir();
+
+        try
+        {
+            Directory.CreateDirectory(stateDir);
+            Directory.CreateDirectory(vaultRoot);
+
+            // Seed completed onboarding + a real encrypted CNSA 2.0 INNVTKE1 backup in LocalOnly destination
+            var seeder = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
+            seeder.CompleteOnboarding(InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, "0.1.0");
+            var backupResult = seeder.WriteSelfSignedPqcBackupSnapshot(PalmaSampleFamily.CreateDefaultGraph());
+            Assert.True(File.Exists(backupResult.ArchiveFilePath));
+
+            // 1. Storage unreadable while backup exists -> BackupAvailable + Restore from Backup PRIMARY + calm secondary Archive
+            var storageHealthy = false;
+            var coordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(
+                stateDir,
+                vaultRoot,
+                storageHealthProbe: () => storageHealthy);
+
+            var vm = new PalmaShellViewModel(coordinator, evaluateStartupGate: true);
+            Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+            Assert.Equal(InnvtStartupRecoveryReason.BackupAvailable, vm.StartupRecoveryReason);
+            Assert.True(vm.CanRestoreFromBackup);
+            Assert.False(string.IsNullOrWhiteSpace(vm.StartupRecoveryBackupPreview));
+            Assert.True(vm.CanRetryStartupRecovery);
+            Assert.True(vm.CanArchiveAndStartFresh);
+
+            var view = new MainShellView { DataContext = vm };
+            Assert.True(view.RecoveryHost.CanRestoreFromBackup);
+            Assert.Equal(vm.StartupRecoveryBackupPreview, view.RecoveryHost.BackupSummaryPreview);
+
+            // Verify Wave 35 calm hierarchy: Restore = primary, Retry = secondary, resting Archive = secondary (NEVER destructive!)
+            var buttons = view.RecoveryHost.GetLogicalDescendants()
+                .OfType<Button>()
+                .Where(b => !string.IsNullOrEmpty(b.Name))
+                .ToDictionary(b => b.Name!);
+            Assert.Contains("primary", buttons["PART_RestoreBackupButton"].Classes);
+            Assert.Contains("secondary", buttons["PART_RetryButton"].Classes);
+            Assert.Contains("secondary", buttons["PART_ArchiveButton"].Classes);
+            Assert.DoesNotContain("destructive", buttons["PART_ArchiveButton"].Classes);
+            Assert.True(buttons["PART_QuitButton"].IsEnabled);
+
+            using (var restoreDesktopBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "12-wave35-recovery-restore-backup-dark-2x.png")))
+            {
+                Assert.Equal(2560, restoreDesktopBmp.Width);
+                AssertNonBlankVisual(restoreDesktopBmp, "Wave 35 Desktop Dark Restore From Backup Recovery");
+            }
+
+            using (var restoreMobileBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 393, 852, ThemeVariant.Light, Path.Combine(outDir, "13-wave35-recovery-restore-backup-mobile-light-2x.png")))
+            {
+                Assert.Equal(786, restoreMobileBmp.Width);
+                AssertNonBlankVisual(restoreMobileBmp, "Wave 35 Mobile Light Restore From Backup Recovery");
+            }
+
+            // Execute RestoreFromBackup -> verifies SHA-512 + INNVTKE1 backup and returns cleanly to Workspace!
+            storageHealthy = true;
+            vm.RestoreFromBackupCommand.Execute(null);
+            Assert.Equal(InnvtStartupStage.Workspace, vm.ActiveStartupStage);
+            Assert.True(vm.IsWorkspaceVisible);
+            Assert.False(vm.IsStartupRecoveryVisible);
+            Assert.True(File.Exists(Path.Combine(vaultRoot, "restored-from-backup.json")));
+
+            // 2. Downgrade Protection -> DowngradeRequired hides Retry, Restore & Archive while keeping Quit responsive!
+            var downgradeReport = new InnvtDatabaseMigrationReport(
+                InnvtMigrationOutcome.DowngradeDetected,
+                InitialSchemaVersion: 9,
+                FinalSchemaVersion: 9,
+                AppliedVersions: [],
+                PreMigrationSnapshotPath: null,
+                PreMigrationSnapshotSha384: null,
+                IntegrityCheckPassed: true,
+                RestoredFromSnapshot: false,
+                DiagnosticMessage: "Database schema v9 is newer than max supported v2 in com.palma.app.");
+            vm.EnterStartupRecoveryForMigrationReport(downgradeReport);
+
+            Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+            Assert.Equal(InnvtStartupRecoveryReason.DowngradeRequired, vm.StartupRecoveryReason);
+            Assert.False(vm.CanRetryStartupRecovery);
+            Assert.False(vm.CanArchiveAndStartFresh);
+            Assert.False(vm.CanRestoreFromBackup);
+            Assert.False(buttons["PART_RetryButton"].IsVisible);
+            Assert.False(buttons["PART_RestoreBackupButton"].IsVisible);
+            Assert.False(buttons["PART_ArchiveButton"].IsVisible);
+            Assert.True(buttons["PART_QuitButton"].IsVisible);
+            Assert.True(buttons["PART_QuitButton"].IsEnabled);
+
+            var downgradeVisibleCopy = $"{vm.StartupRecoveryTitle} {vm.StartupRecoverySummary}";
+            Assert.DoesNotContain("keychain", downgradeVisibleCopy, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("sqlcipher", downgradeVisibleCopy, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("vault", downgradeVisibleCopy, StringComparison.OrdinalIgnoreCase);
+
+            using (var downgradeBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "14-wave35-recovery-downgrade-dark-2x.png")))
+            {
+                Assert.Equal(2560, downgradeBmp.Width);
+                AssertNonBlankVisual(downgradeBmp, "Wave 35 Desktop Dark Downgrade Protection Recovery");
+            }
         }
         finally
         {

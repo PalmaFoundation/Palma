@@ -26,13 +26,16 @@
                                      DetailDiagnostics="{Binding StartupRecoveryDiagnostics}"
                                      ArchiveDestinationPreview="{Binding StartupRecoveryArchivePreview}"
                                      StatusMessage="{Binding StartupRecoveryStatusMessage}"
-                                     CanRetry="True"
+                                     CanRetry="{Binding CanRetryStartupRecovery}"
                                      CanMigrateLegacyKey="False"
-                                     CanArchiveAndStartFresh="True"
+                                     CanRestoreFromBackup="{Binding CanRestoreFromBackup}"
+                                     BackupSummaryPreview="{Binding StartupRecoveryBackupPreview}"
+                                     CanArchiveAndStartFresh="{Binding CanArchiveAndStartFresh}"
                                      IsSolid="{Binding IsSolidGlass}"
                                      IsBusy="{Binding IsStartupRecoveryBusy}"
                                      BusyMessage="{Binding StartupRecoveryBusyMessage}"
                                      RetryCommand="{Binding RetryStartupRecoveryCommand}"
+                                     RestoreFromBackupCommand="{Binding RestoreFromBackupCommand}"
                                      ArchiveAndStartFreshCommand="{Binding ArchiveAndStartFreshCommand}"
                                      QuitCommand="{Binding QuitApplicationCommand}" />
       </fwonb:InnvtStartupGateOverlayHost.StartupRecoveryContent>

@@ -417,4 +417,44 @@ public sealed class ArchitectureGuardTests
         Assert.DoesNotContain("sqlcipher", visibleCopy, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("vault", visibleCopy, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Wave35_ZeroLoss_Migrations_Rekey_CustodyUpgrade_RestoreFromBackup_And_Sdk_10_0_405_Are_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var globalJson = File.ReadAllText(Path.Combine(appRoot, "global.json"));
+        var vaultStoreCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Infrastructure", "Storage", "PalmaVaultStore.cs"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml"));
+
+        // Toolchain lockstep: .NET 10.0.405
+        Assert.Contains("\"10.0.405\"", globalJson, StringComparison.Ordinal);
+
+        // Zero-loss migrations, SQLCipher StateChange re-keying, Rekey coordinator, Custody upgrade & OpenSource contract parity
+        Assert.Contains("InnvtDatabaseMigrationRunner", vaultStoreCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtDatabaseMigrationSnapshotGuard", vaultStoreCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtDatabaseRekeyCoordinator", vaultStoreCs, StringComparison.Ordinal);
+        Assert.Contains("CustodyUpgradeMasterKeyProvider", vaultStoreCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtContractDatabaseMigrationRunner", vaultStoreCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtContractDatabaseRekeyCoordinator", vaultStoreCs, StringComparison.Ordinal);
+        Assert.Contains("conn.StateChange +=", vaultStoreCs, StringComparison.Ordinal);
+
+        // Wave 35 calm startup recovery RestoreFromBackup + DowngradeRequired bindings
+        Assert.Contains("CanRestoreFromBackup=\"{Binding CanRestoreFromBackup}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("BackupSummaryPreview=\"{Binding StartupRecoveryBackupPreview}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("RestoreFromBackupCommand=\"{Binding RestoreFromBackupCommand}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("CanRetry=\"{Binding CanRetryStartupRecovery}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("CanArchiveAndStartFresh=\"{Binding CanArchiveAndStartFresh}\"", mainShellAxaml, StringComparison.Ordinal);
+
+        // All Wave 35 visible recovery copy MUST stay strictly jargon-free
+        var wave35Copy = string.Join(" ",
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.DowngradeRecoveryTitle,
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.DowngradeRecoverySummary,
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.MigrationRestoredTitle,
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.MigrationRestoredSummary,
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.BackupAvailableTitle,
+            Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.BackupAvailableSummary);
+        Assert.DoesNotContain("keychain", wave35Copy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("sqlcipher", wave35Copy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("vault", wave35Copy, StringComparison.OrdinalIgnoreCase);
+    }
 }

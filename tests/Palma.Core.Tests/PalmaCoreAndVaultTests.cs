@@ -1,15 +1,22 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Palma / Innvt contributors.
 
+using System.Data;
+using System.Data.Common;
+using System.Security.Cryptography;
 using System.Text;
 using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
+using Innvt.Framework.Abstractions.Security;
 using Innvt.Framework.AI.Abstractions;
 using Innvt.Framework.AI.Ava;
 using Innvt.Framework.Contracts.Crypto;
 using Innvt.Framework.Contracts.Onboarding;
+using Innvt.Framework.Contracts.Storage;
 using Innvt.Framework.Core.Lifecycle;
 using Innvt.Framework.Core.Onboarding;
+using Innvt.Framework.Core.Protection;
+using Innvt.Framework.Core.Recovery;
 using Microsoft.Data.Sqlite;
 using Palma.Core.Domain;
 using Palma.Core.Services;
@@ -741,6 +748,397 @@ public sealed class PalmaCoreAndVaultTests
             ossGate.ResetForFreshStart();
             Assert.Null(ossStore.TryLoad());
             Assert.Equal(InnvtContractStartupRoute.FirstTimeOnboarding, ossGate.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    private sealed class FailingTestMigration(int targetVersion, string name) : IInnvtDatabaseMigration
+    {
+        public int TargetVersion => targetVersion;
+        public string Name => name;
+        public string Description => "Intentional failure step verifying zero-loss snapshot restore.";
+        public string ChecksumSha384 => InnvtSqlMigration.ComputeSha384Hex(targetVersion, name, "FAIL");
+
+        public async ValueTask ApplyAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = "CREATE TABLE IF NOT EXISTS doomed_temp_table (id INTEGER PRIMARY KEY);";
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+            throw new InvalidOperationException("Simulated mid-migration write failure.");
+        }
+    }
+
+    private sealed class FailingContractTestMigration(int targetVersion, string name) : IInnvtContractDatabaseMigration
+    {
+        public int TargetVersion => targetVersion;
+        public string Name => name;
+        public string Description => "Intentional OpenSource contract failure step verifying snapshot restore.";
+        public string ChecksumSha384 => InnvtContractSqlMigration.ComputeSha384Hex(targetVersion, name, "FAIL");
+
+        public async ValueTask ApplyAsync(DbConnection connection, DbTransaction transaction, CancellationToken cancellationToken)
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.Transaction = transaction;
+            cmd.CommandText = "CREATE TABLE IF NOT EXISTS doomed_oss_table (id INTEGER PRIMARY KEY);";
+            await cmd.ExecuteNonQueryAsync(cancellationToken);
+            throw new InvalidOperationException("Simulated OpenSource migration failure.");
+        }
+    }
+
+    private sealed class MockTeamIdKeychainProvider : ICustodyTransferMasterKeyProvider
+    {
+        private byte[]? _storedKey;
+
+        public InnvtSecureStorageCustodyMode CustodyMode => InnvtSecureStorageCustodyMode.MacOsDataProtectionKeychain;
+
+        public MasterKeyOutcome TryReadMasterKey(InnvtAppIdentity identity, string accountName) =>
+            _storedKey is null
+                ? MasterKeyOutcome.NotFound(CustodyMode)
+                : MasterKeyOutcome.Success(_storedKey, CustodyMode);
+
+        public MasterKeyOutcome GetOrCreateMasterKey(InnvtAppIdentity identity, string accountName)
+        {
+            if (_storedKey is null)
+            {
+                _storedKey = RandomNumberGenerator.GetBytes(MasterKeyOutcome.ExpectedMasterKeyBytes);
+            }
+
+            return MasterKeyOutcome.Success(_storedKey, CustodyMode);
+        }
+
+        public MasterKeyOutcome TryStoreExistingMasterKey(
+            InnvtAppIdentity identity,
+            string accountName,
+            ReadOnlySpan<byte> existingKeyBytes32)
+        {
+            _storedKey = existingKeyBytes32.ToArray();
+            return MasterKeyOutcome.Success(_storedKey, CustodyMode);
+        }
+
+        public bool TryDeleteMasterKey(
+            InnvtAppIdentity identity,
+            string accountName,
+            out MasterKeyCustodyStatus status,
+            out int osStatus)
+        {
+            osStatus = 0;
+            if (_storedKey is null)
+            {
+                status = MasterKeyCustodyStatus.NotFound;
+                return false;
+            }
+
+            CryptographicOperations.ZeroMemory(_storedKey);
+            _storedKey = null;
+            status = MasterKeyCustodyStatus.Success;
+            return true;
+        }
+    }
+
+    [Fact]
+    public async Task Wave35_SqlCipher_ZeroLoss_Migrations_Snapshot_Retention_Rollback_Restore_And_Downgrade_Protection()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave35-mig-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        var dbPath = Path.Combine(tempRoot, "palma-family.db");
+        var legacyDbPath = Path.Combine(tempRoot, "legacy-palma.db");
+
+        try
+        {
+            // 1. Fresh encrypted SQLCipher vault -> automatic v0 -> v2 migration with pre-migration snapshot
+            var vault = new PalmaVaultStore(dbPath, "wave35-nilavilakku-passphrase");
+            await vault.InitializeAsync(ct);
+
+            Assert.NotNull(vault.LastMigrationReport);
+            Assert.Equal(InnvtMigrationOutcome.Migrated, vault.LastMigrationReport!.Outcome);
+            Assert.Equal(0, vault.LastMigrationReport.InitialSchemaVersion);
+            Assert.Equal(PalmaVaultStore.CurrentSchemaVersion, vault.LastMigrationReport.FinalSchemaVersion);
+            Assert.Equal([1, 2], vault.LastMigrationReport.AppliedVersions);
+            Assert.True(vault.LastMigrationReport.IntegrityCheckPassed);
+            Assert.False(string.IsNullOrWhiteSpace(vault.LastMigrationReport.PreMigrationSnapshotPath));
+            Assert.True(File.Exists(vault.LastMigrationReport.PreMigrationSnapshotPath!));
+            Assert.False(string.IsNullOrWhiteSpace(vault.LastMigrationReport.PreMigrationSnapshotSha384));
+
+            // Seed real family data into the encrypted v2 database
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            await vault.UpsertMemberAsync(graph.Members[0], ct);
+            await vault.UpsertOralStoryAsync(graph.OralStories[0], ct);
+
+            // 2. Mid-migration failure on v3 -> automatic zero-loss rollback & restore of encrypted snapshot
+            var withFailingV3 = PalmaVaultStore.CreateCanonicalMigrations()
+                .Concat([new FailingTestMigration(3, "palma_failing_v3")])
+                .ToArray();
+            var failureReport = await vault.MigrateAsync(withFailingV3, ct: ct);
+
+            Assert.Equal(InnvtMigrationOutcome.RestoredPreMigrationSnapshotAfterFailure, failureReport.Outcome);
+            Assert.True(failureReport.RestoredFromSnapshot);
+            Assert.True(failureReport.IntegrityCheckPassed);
+            Assert.Equal(2, failureReport.FinalSchemaVersion);
+
+            // Verify zero data loss after automatic snapshot restore
+            var reopenedAfterFailure = new PalmaVaultStore(dbPath, "wave35-nilavilakku-passphrase");
+            var restoredGraph = await reopenedAfterFailure.LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct);
+            Assert.Single(restoredGraph.Members);
+            Assert.Equal(graph.Members[0].MemberId, restoredGraph.Members[0].MemberId);
+            Assert.Single(restoredGraph.OralStories);
+
+            // 3. Rolling snapshot retention (last 3 snapshots kept across repeated upgrades)
+            var rollingSteps = new List<IInnvtDatabaseMigration>(PalmaVaultStore.CreateCanonicalMigrations());
+            for (var ver = 3; ver <= 6; ver++)
+            {
+                rollingSteps.Add(new InnvtSqlMigration(
+                    ver,
+                    $"palma_step_v{ver}",
+                    $"Additive step v{ver}",
+                    $"CREATE TABLE IF NOT EXISTS palma_ext_v{ver} (id INTEGER PRIMARY KEY);"));
+                var stepReport = await reopenedAfterFailure.MigrateAsync(rollingSteps, maxRetainedSnapshots: 3, ct: ct);
+                Assert.Equal(InnvtMigrationOutcome.Migrated, stepReport.Outcome);
+                Assert.Equal(ver, stepReport.FinalSchemaVersion);
+            }
+
+            var retainedManifests = Directory.GetFiles(reopenedAfterFailure.SnapshotDirectory, "palma-family.db.pre-v*.sha384.json");
+            Assert.True(retainedManifests.Length <= 3, $"Expected <= 3 retained snapshot manifests, found {retainedManifests.Length}.");
+            Assert.Equal(3, retainedManifests.Length);
+
+            // 4. Downgrade protection: older app (max v2) opening v6 DB MUST refuse without touching data
+            var olderClientVault = new PalmaVaultStore(dbPath, "wave35-nilavilakku-passphrase");
+            var downgradeEx = await Assert.ThrowsAsync<PalmaVaultMigrationException>(() => olderClientVault.InitializeAsync(ct));
+            Assert.Equal(InnvtMigrationOutcome.DowngradeDetected, downgradeEx.Report.Outcome);
+            Assert.Equal(6, downgradeEx.Report.InitialSchemaVersion);
+
+            var downgradeDescriptor = PalmaOnboardingBackupCoordinator.BuildRecoveryDescriptorForMigrationReport(
+                downgradeEx.Report,
+                discoveredBackup: null,
+                archiveRootBase: tempRoot);
+            Assert.Equal(InnvtStartupRecoveryReason.DowngradeRequired, downgradeDescriptor.Reason);
+            Assert.False(downgradeDescriptor.CanRetry);
+            Assert.False(downgradeDescriptor.CanArchiveAndStartFresh);
+            Assert.False(downgradeDescriptor.CanRestoreFromBackup);
+
+            // 5. Legacy pre-Wave-35 Palma vault upgrade (family_members exists, user_version == 0, no ledger)
+            PalmaSqlCipherRuntime.EnsureInitialized();
+            var legacyKeyHex = Convert.ToHexStringLower(PalmaVaultStore.DeriveVaultKeyBytes("legacy-passphrase-2026"));
+            await using (var legacyConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = legacyDbPath, Pooling = false }.ToString()))
+            {
+                await legacyConn.OpenAsync(ct);
+                await using (var keyCmd = legacyConn.CreateCommand())
+                {
+                    keyCmd.CommandText = $"PRAGMA key = \"x'{legacyKeyHex}'\"; PRAGMA cipher_memory_security = ON;";
+                    await keyCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                await using (var initCmd = legacyConn.CreateCommand())
+                {
+                    initCmd.CommandText = ((InnvtSqlMigration)PalmaVaultStore.CreateCanonicalMigrations()[0]).SqlScript;
+                    await initCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                await using (var seedCmd = legacyConn.CreateCommand())
+                {
+                    seedCmd.CommandText = """
+                        INSERT INTO family_members (member_id, full_name_latin, ancestral_house, is_living, consent_status, payload_json)
+                        VALUES ('legacy-devaki', 'Devaki Amma', 'Vadakkedath', 0, 1, $json);
+                        """;
+                    seedCmd.Parameters.AddWithValue("$json", System.Text.Json.JsonSerializer.Serialize(graph.Members[0], new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+                    await seedCmd.ExecuteNonQueryAsync(ct);
+                }
+            }
+
+            var upgradedLegacyVault = new PalmaVaultStore(legacyDbPath, "legacy-passphrase-2026");
+            await upgradedLegacyVault.InitializeAsync(ct);
+            Assert.Equal(InnvtMigrationOutcome.Migrated, upgradedLegacyVault.LastMigrationReport!.Outcome);
+            Assert.Equal(1, upgradedLegacyVault.LastMigrationReport.InitialSchemaVersion);
+            Assert.Equal(2, upgradedLegacyVault.LastMigrationReport.FinalSchemaVersion);
+            Assert.Equal([2], upgradedLegacyVault.LastMigrationReport.AppliedVersions);
+            var legacyGraph = await upgradedLegacyVault.LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct);
+            Assert.Single(legacyGraph.Members);
+            Assert.Equal(graph.Members[0].FullNameLatin, legacyGraph.Members[0].FullNameLatin);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave35_SqlCipher_RekeyCoordinator_And_OpenSource_Contract_Migration_Parity()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave35-rekey-oss-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        var dbPath = Path.Combine(tempRoot, "rekey-family.db");
+        var ossDbPath = Path.Combine(tempRoot, "oss-contract-family.db");
+
+        try
+        {
+            // 1. LocalSource PalmaVaultStore snapshot-protected SQLCipher PRAGMA rekey
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            var vault = new PalmaVaultStore(dbPath, "initial-passphrase-v1");
+            await vault.InitializeAsync(ct);
+            await vault.UpsertMemberAsync(graph.Members[0], ct);
+
+            var rekeyReport = await vault.RekeyAsync("rotated-passphrase-v2", ct);
+            Assert.True(rekeyReport.IntegrityCheckPassed);
+            Assert.NotNull(rekeyReport.PreMigrationSnapshotPath);
+            Assert.True(File.Exists(rekeyReport.PreMigrationSnapshotPath!));
+
+            // Old passphrase MUST fail; new passphrase opens intact encrypted records!
+            var oldKeyVault = new PalmaVaultStore(dbPath, "initial-passphrase-v1");
+            await Assert.ThrowsAsync<SqliteException>(() => oldKeyVault.InitializeAsync(ct));
+
+            var rotatedVault = new PalmaVaultStore(dbPath, "rotated-passphrase-v2");
+            var loaded = await rotatedVault.LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct);
+            Assert.Single(loaded.Members);
+            Assert.Equal(graph.Members[0].MemberId, loaded.Members[0].MemberId);
+
+            // 2. OpenSource Contract Parity (InnvtContractDatabaseMigrationRunner + InnvtContractDatabaseRekeyCoordinator)
+            PalmaSqlCipherRuntime.EnsureInitialized();
+            var ossKey1 = PalmaVaultStore.DeriveVaultKeyBytes("oss-contract-pass-1");
+            var ossKey2 = PalmaVaultStore.DeriveVaultKeyBytes("oss-contract-pass-2");
+            var activeOssHex = Convert.ToHexStringLower(ossKey1);
+
+            await using var ossConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = ossDbPath, Pooling = false }.ToString());
+            ossConn.StateChange += (_, args) =>
+            {
+                if (args.CurrentState == ConnectionState.Open)
+                {
+                    using var keyCmd = ossConn.CreateCommand();
+                    keyCmd.CommandText = $"PRAGMA key = \"x'{activeOssHex}'\"; PRAGMA cipher_memory_security = ON;";
+                    keyCmd.ExecuteNonQuery();
+                }
+            };
+            await ossConn.OpenAsync(ct);
+
+            var ossOptions = new InnvtContractDatabaseMigrationOptions
+            {
+                ApplicationId = "com.palma.app",
+                CurrentAppVersion = "0.1.0",
+                DatabaseFilePath = ossDbPath,
+                MaxRetainedSnapshots = 3,
+                RequireIntegrityCheckBeforeAndAfter = true,
+                PrepareDatabaseFileReplacementAsync = static _ =>
+                {
+                    SqliteConnection.ClearAllPools();
+                    return ValueTask.CompletedTask;
+                },
+            };
+
+            var ossSteps = new IInnvtContractDatabaseMigration[]
+            {
+                new InnvtContractSqlMigration(1, "oss_core_v1", "Core table", "CREATE TABLE IF NOT EXISTS oss_notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);"),
+                new InnvtContractSqlMigration(2, "oss_seed_v2", "Seed note", "INSERT INTO oss_notes (id, body) VALUES ('n1', 'Heritage safe');"),
+            };
+            var ossRunner = new InnvtContractDatabaseMigrationRunner();
+            var ossMigrateReport = await ossRunner.MigrateAsync(ossConn, ossOptions, ossSteps, ct);
+            Assert.Equal(InnvtContractMigrationOutcome.Migrated, ossMigrateReport.Outcome);
+            Assert.Equal([1, 2], ossMigrateReport.AppliedVersions);
+            Assert.True(ossMigrateReport.IntegrityCheckPassed);
+
+            // OpenSource rollback on failing v3 preserves n1 intact
+            var ossFailReport = await ossRunner.MigrateAsync(
+                ossConn,
+                ossOptions,
+                ossSteps.Concat([new FailingContractTestMigration(3, "oss_fail_v3")]),
+                ct);
+            Assert.Equal(InnvtContractMigrationOutcome.RestoredPreMigrationSnapshotAfterFailure, ossFailReport.Outcome);
+            Assert.True(ossFailReport.RestoredFromSnapshot);
+
+            // OpenSource contract downgrade detection (older v1 runner vs v2 DB)
+            var ossDowngradeReport = await ossRunner.MigrateAsync(ossConn, ossOptions, [ossSteps[0]], ct);
+            Assert.Equal(InnvtContractMigrationOutcome.DowngradeDetected, ossDowngradeReport.Outcome);
+
+            // OpenSource contract rekey
+            var ossRekeySql = InnvtContractDatabaseRekeyCoordinator.FormatSqlCipherHexRekeySql(ossKey2);
+            var ossRekeyReport = await InnvtContractDatabaseRekeyCoordinator.RekeyWithSnapshotProtectionAsync(
+                ossConn,
+                ossOptions,
+                async (conn, innerCt) =>
+                {
+                    await using var cmd = conn.CreateCommand();
+                    cmd.CommandText = ossRekeySql;
+                    await cmd.ExecuteNonQueryAsync(innerCt);
+                },
+                ct);
+            Assert.True(ossRekeyReport.IntegrityCheckPassed);
+            activeOssHex = Convert.ToHexStringLower(ossKey2);
+
+            await ossConn.CloseAsync();
+            await ossConn.OpenAsync(ct);
+            await using var verifyCmd = ossConn.CreateCommand();
+            verifyCmd.CommandText = "SELECT body FROM oss_notes WHERE id = 'n1';";
+            Assert.Equal("Heritage safe", await verifyCmd.ExecuteScalarAsync(ct) as string);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave35_CustodyUpgradeMasterKeyProvider_Transfers_Local0600_Key_And_Preserves_Vault_Continuity()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave35-custody-{Guid.NewGuid():N}");
+        var vaultDir = Path.Combine(tempRoot, "vault");
+        Directory.CreateDirectory(vaultDir);
+        var dbPath = Path.Combine(vaultDir, "palma-family.db");
+
+        try
+        {
+            var identity = PalmaOnboardingBackupCoordinator.CanonicalBackupIdentity;
+            const string accountName = "palma-master-kek-v1";
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+
+            // 1. Ad-hoc signed macOS phase: Local0600MasterKeyProvider creates and stores Master KEK
+            var adHocProvider = PalmaVaultStore.CreateMasterKeyProviderWithCustodyUpgrade(vaultDir, primaryOsProvider: null);
+            Assert.Equal(InnvtSecureStorageCustodyMode.MacOsAdHocLocal0600, adHocProvider.CustodyMode);
+
+            var originalKey = new byte[MasterKeyOutcome.ExpectedMasterKeyBytes];
+            using (var created = adHocProvider.GetOrCreateMasterKey(identity, accountName))
+            {
+                Assert.True(created.IsSucceeded);
+                created.CopyKeyTo(originalKey);
+            }
+
+            var legacyKeyFile = Path.Combine(vaultDir, "local-kek.v1.bin");
+            Assert.True(File.Exists(legacyKeyFile));
+
+            // Encrypt SQLCipher family vault with the ad-hoc local Master KEK
+            var adHocVault = PalmaVaultStore.FromMasterKey(dbPath, originalKey);
+            await adHocVault.InitializeAsync(ct);
+            await adHocVault.UpsertMemberAsync(graph.Members[0], ct);
+
+            // 2. Team-ID Developer ID signed update: CustodyUpgradeMasterKeyProvider promotes key seamlessly!
+            var teamIdKeychain = new MockTeamIdKeychainProvider();
+            var upgradedProvider = PalmaVaultStore.CreateMasterKeyProviderWithCustodyUpgrade(vaultDir, teamIdKeychain);
+            Assert.Equal(InnvtSecureStorageCustodyMode.MacOsDataProtectionKeychain, upgradedProvider.CustodyMode);
+
+            var promotedKey = new byte[MasterKeyOutcome.ExpectedMasterKeyBytes];
+            using (var promoted = upgradedProvider.TryReadMasterKey(identity, accountName))
+            {
+                Assert.True(promoted.IsSucceeded);
+                Assert.Equal(InnvtSecureStorageCustodyMode.MacOsDataProtectionKeychain, promoted.CustodyMode);
+                promoted.CopyKeyTo(promotedKey);
+            }
+
+            // Byte-for-byte continuity verified, marker written, legacy 0600 file securely deleted!
+            Assert.True(CryptographicOperations.FixedTimeEquals(originalKey, promotedKey));
+            Assert.True(File.Exists(Path.Combine(vaultDir, CustodyUpgradeMasterKeyProvider.UpgradeMarkerFileName)));
+            Assert.False(File.Exists(legacyKeyFile));
+
+            // Existing encrypted SQLCipher family vault opens transparently with zero data loss!
+            var postUpgradeVault = PalmaVaultStore.FromMasterKey(dbPath, promotedKey);
+            var loaded = await postUpgradeVault.LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct);
+            Assert.Single(loaded.Members);
+            Assert.Equal(graph.Members[0].FullNameLatin, loaded.Members[0].FullNameLatin);
         }
         finally
         {

@@ -50,6 +50,11 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private string _startupRecoverySummary = PalmaOnboardingBackupCoordinator.CalmRecoverySummary;
     [ObservableProperty] private string? _startupRecoveryDiagnostics;
     [ObservableProperty] private string? _startupRecoveryArchivePreview;
+    [ObservableProperty] private bool _canRetryStartupRecovery = true;
+    [ObservableProperty] private bool _canArchiveAndStartFresh = true;
+    [ObservableProperty] private bool _canRestoreFromBackup;
+    [ObservableProperty] private string? _startupRecoveryBackupPreview;
+    [ObservableProperty] private string? _startupRecoveryBackupSourcePath;
     [ObservableProperty] private string? _startupRecoveryStatusMessage;
     [ObservableProperty] private bool _isStartupRecoveryBusy;
     [ObservableProperty] private string? _startupRecoveryBusyMessage;
@@ -410,8 +415,9 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Enters the calm single-surface Wave 34 <c>InnvtStartupRecoveryHost</c> stage while hiding
-    /// workspace panes cleanly and keeping technical details collapsed by default.
+    /// Enters the calm single-surface Wave 34/35 <c>InnvtStartupRecoveryHost</c> stage while hiding
+    /// workspace panes cleanly, keeping technical details collapsed by default, and applying calm
+    /// restore/downgrade action hierarchy.
     /// </summary>
     public void EnterStartupRecovery(PalmaStartupRecoveryDescriptor descriptor)
     {
@@ -421,15 +427,41 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         StartupRecoverySummary = descriptor.ErrorSummary;
         StartupRecoveryDiagnostics = descriptor.DetailDiagnostics;
         StartupRecoveryArchivePreview = descriptor.ArchiveDestinationPreview;
+        CanRetryStartupRecovery = descriptor.CanRetry;
+        CanArchiveAndStartFresh = descriptor.CanArchiveAndStartFresh;
+        CanRestoreFromBackup = descriptor.CanRestoreFromBackup;
+        StartupRecoveryBackupPreview = descriptor.BackupSummaryPreview;
+        StartupRecoveryBackupSourcePath = descriptor.BackupSourcePath;
         StartupRecoveryStatusMessage = null;
         IsStartupRecoveryBusy = false;
         StartupRecoveryBusyMessage = null;
         ActiveStartupStage = InnvtStartupStage.StartupRecovery;
     }
 
+    /// <summary>
+    /// Maps a Wave 35 <see cref="InnvtDatabaseMigrationReport"/> directly into calm startup recovery
+    /// (including <see cref="InnvtStartupRecoveryReason.DowngradeRequired"/> and
+    /// <see cref="InnvtStartupRecoveryReason.MigrationFailedRestored"/>).
+    /// </summary>
+    public void EnterStartupRecoveryForMigrationReport(InnvtDatabaseMigrationReport report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var discoveredBackup = _onboardingCoordinator.DiscoverLatestBackup();
+        var descriptor = PalmaOnboardingBackupCoordinator.BuildRecoveryDescriptorForMigrationReport(
+            report,
+            discoveredBackup,
+            _onboardingCoordinator.LocalBackupRoot);
+        EnterStartupRecovery(descriptor);
+    }
+
     [RelayCommand]
     private void RetryStartupRecovery()
     {
+        if (!CanRetryStartupRecovery)
+        {
+            return;
+        }
+
         if (_onboardingCoordinator.TryVerifyStartupStorage(out var recovery) || recovery is null)
         {
             StartupRecoveryStatusMessage = null;
@@ -443,8 +475,56 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         StartupRecoverySummary = recovery.ErrorSummary;
         StartupRecoveryDiagnostics = recovery.DetailDiagnostics;
         StartupRecoveryArchivePreview = recovery.ArchiveDestinationPreview;
+        CanRetryStartupRecovery = recovery.CanRetry;
+        CanArchiveAndStartFresh = recovery.CanArchiveAndStartFresh;
+        CanRestoreFromBackup = recovery.CanRestoreFromBackup;
+        StartupRecoveryBackupPreview = recovery.BackupSummaryPreview;
+        StartupRecoveryBackupSourcePath = recovery.BackupSourcePath;
         StartupRecoveryStatusMessage = "We still couldn't open your saved family space. Your files remain untouched.";
         ActiveStartupStage = InnvtStartupStage.StartupRecovery;
+    }
+
+    [RelayCommand]
+    private void RestoreFromBackup()
+    {
+        if (!CanRestoreFromBackup)
+        {
+            return;
+        }
+
+        IsStartupRecoveryBusy = true;
+        StartupRecoveryBusyMessage = "Verifying and restoring your encrypted family backup…";
+        try
+        {
+            var restored = _onboardingCoordinator.TryRestoreFromBackup(
+                StartupRecoveryBackupSourcePath,
+                out var restoreMessage);
+
+            if (!restored)
+            {
+                StartupRecoveryStatusMessage = restoreMessage;
+                ActiveStartupStage = InnvtStartupStage.StartupRecovery;
+                return;
+            }
+
+            BackupOperationStatus = restoreMessage;
+            if (_onboardingCoordinator.TryVerifyStartupStorage(out _))
+            {
+                StartupRecoveryDiagnostics = null;
+                StartupRecoveryStatusMessage = null;
+                SyncOnboardingAndBackupProperties();
+                RouteFromOnboardingGate();
+                return;
+            }
+
+            StartupRecoveryStatusMessage = restoreMessage;
+            ActiveStartupStage = InnvtStartupStage.StartupRecovery;
+        }
+        finally
+        {
+            IsStartupRecoveryBusy = false;
+            StartupRecoveryBusyMessage = null;
+        }
     }
 
     [RelayCommand]

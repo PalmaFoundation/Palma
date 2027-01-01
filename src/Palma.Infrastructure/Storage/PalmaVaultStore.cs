@@ -2,6 +2,9 @@
 // Copyright 2026 Palma / Innvt contributors.
 
 using System.Collections.Immutable;
+using System.Data;
+using System.Data.Common;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,47 +12,173 @@ using Microsoft.Data.Sqlite;
 using Palma.Core.Contracts;
 using Palma.Core.Domain;
 
+#if INNVT_FRAMEWORK_OPENSOURCE
+using Innvt.Framework.Contracts.Storage;
+using MigrationOptions = Innvt.Framework.Contracts.Storage.InnvtContractDatabaseMigrationOptions;
+using MigrationOutcome = Innvt.Framework.Contracts.Storage.InnvtContractMigrationOutcome;
+using MigrationReport = Innvt.Framework.Contracts.Storage.InnvtContractDatabaseMigrationReport;
+using MigrationRunner = Innvt.Framework.Contracts.Storage.InnvtContractDatabaseMigrationRunner;
+using MigrationSnapshotGuard = Innvt.Framework.Contracts.Storage.InnvtContractDatabaseMigrationSnapshotGuard;
+using RekeyCoordinator = Innvt.Framework.Contracts.Storage.InnvtContractDatabaseRekeyCoordinator;
+using IDatabaseMigration = Innvt.Framework.Contracts.Storage.IInnvtContractDatabaseMigration;
+using SqlMigration = Innvt.Framework.Contracts.Storage.InnvtContractSqlMigration;
+#else
+using Innvt.Framework.Abstractions.Lifecycle;
+using Innvt.Framework.Abstractions.Security;
+using Innvt.Framework.Core.Protection;
+using Innvt.Framework.Core.Recovery;
+using MigrationOptions = Innvt.Framework.Abstractions.Lifecycle.InnvtDatabaseMigrationOptions;
+using MigrationOutcome = Innvt.Framework.Abstractions.Lifecycle.InnvtMigrationOutcome;
+using MigrationReport = Innvt.Framework.Abstractions.Lifecycle.InnvtDatabaseMigrationReport;
+using MigrationRunner = Innvt.Framework.Core.Recovery.InnvtDatabaseMigrationRunner;
+using MigrationSnapshotGuard = Innvt.Framework.Core.Recovery.InnvtDatabaseMigrationSnapshotGuard;
+using RekeyCoordinator = Innvt.Framework.Core.Recovery.InnvtDatabaseRekeyCoordinator;
+using IDatabaseMigration = Innvt.Framework.Abstractions.Lifecycle.IInnvtDatabaseMigration;
+using SqlMigration = Innvt.Framework.Abstractions.Lifecycle.InnvtSqlMigration;
+#endif
+
 namespace Palma.Infrastructure.Storage;
+
+/// <summary>
+/// Exception raised by <see cref="PalmaVaultStore.InitializeAsync"/> when automatic zero-loss
+/// schema upgrade detects a downgrade, checksum mismatch, integrity failure, or rolls back to a
+/// pre-migration safety snapshot. Carries the full <see cref="Report"/> for calm startup recovery.
+/// </summary>
+public sealed class PalmaVaultMigrationException : InvalidOperationException
+{
+    public PalmaVaultMigrationException(MigrationReport report)
+        : base(report?.DiagnosticMessage ?? $"Palma vault migration stopped with outcome {report?.Outcome}.")
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        Report = report;
+    }
+
+    public MigrationReport Report { get; }
+}
 
 /// <summary>
 /// Local-first AES-256 SQLCipher encrypted Family Heritage Vault persisting multi-generational
 /// members, kinship edges, verified [T] vital records, [A] oral stories, gatherings,
-/// Unicode/Indic FTS5 full-text search index, and Elder/accessibility preferences.
+/// Unicode/Indic FTS5 full-text search index, Elder/accessibility preferences, and Wave 35
+/// automatic zero-loss schema migrations &amp; snapshot-protected re-keying.
 /// </summary>
 public sealed class PalmaVaultStore : IPalmaVaultStore
 {
+    public const string ApplicationId = "com.palma.app";
+    public const string DefaultAppVersion = "0.1.0";
+    public const int CurrentSchemaVersion = 2;
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly string _databasePath;
-    private readonly string _hexKey;
+    private readonly string _snapshotDirectory;
+    private readonly string _currentAppVersion;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private string _hexKey;
     private bool _schemaReady;
 
-    public PalmaVaultStore(string databasePath, string passphrase)
+    public PalmaVaultStore(
+        string databasePath,
+        string passphrase,
+        string? snapshotDirectory = null,
+        string? currentAppVersion = null)
+        : this(
+            databasePath,
+            DeriveVaultKeyBytes(passphrase),
+            snapshotDirectory,
+            currentAppVersion)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(passphrase);
-
-        _databasePath = Path.GetFullPath(databasePath);
-        var keyBytes = SHA256.HashData(Encoding.UTF8.GetBytes($"palma-family-vault-v1:{passphrase}"));
-        _hexKey = Convert.ToHexString(keyBytes);
     }
 
-    public string DatabasePath => _databasePath;
-
-    public async Task InitializeAsync(CancellationToken ct = default)
+    private PalmaVaultStore(
+        string databasePath,
+        byte[] rawKey32,
+        string? snapshotDirectory,
+        string? currentAppVersion)
     {
-        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
+        if (rawKey32.Length != 32)
+        {
+            throw new ArgumentException("SQLCipher vault key must be exactly 32 bytes (256-bit).", nameof(rawKey32));
+        }
+
         try
         {
-            PalmaSqlCipherRuntime.EnsureInitialized();
-            var dir = Path.GetDirectoryName(_databasePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
+            _databasePath = Path.GetFullPath(databasePath);
+            var parentDir = Path.GetDirectoryName(_databasePath)
+                ?? throw new ArgumentException("Database path must include a parent directory.", nameof(databasePath));
+            _snapshotDirectory = string.IsNullOrWhiteSpace(snapshotDirectory)
+                ? Path.Combine(parentDir, MigrationSnapshotGuard.DefaultSnapshotFolderName)
+                : Path.TrimEndingDirectorySeparator(Path.GetFullPath(snapshotDirectory));
+            _currentAppVersion = string.IsNullOrWhiteSpace(currentAppVersion)
+                ? DefaultAppVersion
+                : currentAppVersion.Trim();
+            _hexKey = Convert.ToHexStringLower(rawKey32);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(rawKey32);
+        }
+    }
 
-            await using var conn = await OpenEncryptedConnectionAsync(ct).ConfigureAwait(false);
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
+    /// <summary>
+    /// Creates a <see cref="PalmaVaultStore"/> keyed directly from a 256-bit Master KEK (e.g. from
+    /// <see cref="CustodyUpgradeMasterKeyProvider"/> across ad-hoc → Team-ID signed updates).
+    /// </summary>
+    public static PalmaVaultStore FromMasterKey(
+        string databasePath,
+        ReadOnlySpan<byte> masterKey32,
+        string? snapshotDirectory = null,
+        string? currentAppVersion = null)
+    {
+        if (masterKey32.Length != 32)
+        {
+            throw new ArgumentException("Master key must be exactly 32 bytes (256-bit).", nameof(masterKey32));
+        }
+
+        return new PalmaVaultStore(databasePath, masterKey32.ToArray(), snapshotDirectory, currentAppVersion);
+    }
+
+    public static byte[] DeriveVaultKeyBytes(string passphrase)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(passphrase);
+        return SHA256.HashData(Encoding.UTF8.GetBytes($"palma-family-vault-v1:{passphrase}"));
+    }
+
+#if !INNVT_FRAMEWORK_OPENSOURCE
+    /// <summary>
+    /// Builds Palma's key custody provider with Wave 35 <see cref="CustodyUpgradeMasterKeyProvider"/>
+    /// continuity so existing <c>0600</c> local keys transparently transfer to OS custody (e.g. Apple
+    /// Team-ID Data Protection Keychain) without breaking encrypted vaults or requiring re-onboarding.
+    /// </summary>
+    public static IMasterKeyProvider CreateMasterKeyProviderWithCustodyUpgrade(
+        string vaultDirectory,
+        ICustodyTransferMasterKeyProvider? primaryOsProvider = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vaultDirectory);
+        var localProvider = new Local0600MasterKeyProvider(
+            vaultDirectory,
+            InnvtSecureStorageCustodyMode.MacOsAdHocLocal0600);
+        return primaryOsProvider is null
+            ? localProvider
+            : new CustodyUpgradeMasterKeyProvider(primaryOsProvider, localProvider, vaultDirectory);
+    }
+#endif
+
+    public string DatabasePath => _databasePath;
+    public string SnapshotDirectory => _snapshotDirectory;
+    public MigrationReport? LastMigrationReport { get; private set; }
+
+    /// <summary>
+    /// Ordered deterministic forward schema migrations for Palma's encrypted SQLCipher family vault.
+    /// </summary>
+    public static IReadOnlyList<IDatabaseMigration> CreateCanonicalMigrations() =>
+    [
+        new SqlMigration(
+            targetVersion: 1,
+            name: "palma_core_schema_v1",
+            description: "Core encrypted family members, kinship edges, vital records, oral stories, gatherings, FTS5 index, and settings.",
+            sqlScript: """
                 CREATE TABLE IF NOT EXISTS family_members (
                     member_id TEXT PRIMARY KEY NOT NULL,
                     full_name_latin TEXT NOT NULL,
@@ -111,9 +240,134 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
                     setting_key TEXT PRIMARY KEY NOT NULL,
                     payload_json TEXT NOT NULL
                 );
-                """;
-            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-            _schemaReady = true;
+                """),
+        new SqlMigration(
+            targetVersion: 2,
+            name: "palma_recovery_metadata_v2",
+            description: "Zero-loss migration and backup recovery checkpoint journal table.",
+            sqlScript: """
+                CREATE TABLE IF NOT EXISTS family_recovery_journal (
+                    event_id TEXT PRIMARY KEY NOT NULL,
+                    event_kind TEXT NOT NULL,
+                    schema_version INTEGER NOT NULL,
+                    app_version TEXT NOT NULL,
+                    snapshot_sha384 TEXT,
+                    recorded_at_utc TEXT NOT NULL
+                );
+                """),
+    ];
+
+    public async Task InitializeAsync(CancellationToken ct = default)
+    {
+        var report = await MigrateAsync(CreateCanonicalMigrations(), ct: ct).ConfigureAwait(false);
+        if (report.Outcome is not (MigrationOutcome.Migrated or MigrationOutcome.UpToDate))
+        {
+            throw new PalmaVaultMigrationException(report);
+        }
+    }
+
+    /// <summary>
+    /// Executes Wave 35 automatic zero-loss forward schema migrations via Innvt Framework's shared
+    /// migration runner: downgrade protection first, historical SHA-384 checksum validation,
+    /// <c>PRAGMA wal_checkpoint(TRUNCATE)</c>, pre/post <c>PRAGMA integrity_check(1)</c>, atomic
+    /// <c>.pre-v*.bak</c> + <c>.sha384.json</c> snapshots (retaining last 3), and automatic restore on failure.
+    /// </summary>
+    public async Task<MigrationReport> MigrateAsync(
+        IEnumerable<IDatabaseMigration>? migrations = null,
+        int maxRetainedSnapshots = MigrationOptions.DefaultMaxRetainedSnapshots,
+        CancellationToken ct = default)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            PalmaSqlCipherRuntime.EnsureInitialized();
+            var dir = Path.GetDirectoryName(_databasePath);
+            if (!string.IsNullOrEmpty(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            await using var conn = await OpenEncryptedConnectionAsync(ct).ConfigureAwait(false);
+            var runner = new MigrationRunner();
+            var options = BuildMigrationOptions(maxRetainedSnapshots);
+            var steps = migrations ?? CreateCanonicalMigrations();
+
+            var report = await runner.MigrateAsync(conn, options, steps, ct).ConfigureAwait(false);
+            LastMigrationReport = report;
+            _schemaReady = report.Outcome is MigrationOutcome.Migrated or MigrationOutcome.UpToDate;
+            return report;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Performs a snapshot-protected SQLCipher <c>PRAGMA rekey</c> rotation using Wave 35's shared
+    /// re-key coordinator, preserving pre-rekey safety snapshots and automatically restoring on failure.
+    /// </summary>
+    public Task<MigrationReport> RekeyAsync(string newPassphrase, CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(newPassphrase);
+        var derived = DeriveVaultKeyBytes(newPassphrase);
+        try
+        {
+            return RekeyWithRawKeyAsync(derived, ct);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(derived);
+        }
+    }
+
+    /// <summary>
+    /// Performs a snapshot-protected SQLCipher <c>PRAGMA rekey</c> rotation using a raw 32-byte key.
+    /// </summary>
+    public Task<MigrationReport> RekeyWithRawKeyAsync(ReadOnlySpan<byte> newRawKey32, CancellationToken ct = default)
+    {
+        if (newRawKey32.Length != 32)
+        {
+            throw new ArgumentException("SQLCipher hex key must be exactly 32 bytes (256-bit).", nameof(newRawKey32));
+        }
+
+        var newHexKey = Convert.ToHexStringLower(newRawKey32);
+        var rekeySql = RekeyCoordinator.FormatSqlCipherHexRekeySql(newRawKey32);
+        return RekeyWithPreparedKeyAsync(newHexKey, rekeySql, ct);
+    }
+
+    private async Task<MigrationReport> RekeyWithPreparedKeyAsync(
+        string newHexKey,
+        string rekeySql,
+        CancellationToken ct)
+    {
+        await EnsureReadyAsync(ct).ConfigureAwait(false);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            PalmaSqlCipherRuntime.EnsureInitialized();
+            await using var conn = await OpenEncryptedConnectionAsync(ct).ConfigureAwait(false);
+            var options = BuildMigrationOptions(MigrationOptions.DefaultMaxRetainedSnapshots);
+
+            var report = await RekeyCoordinator.RekeyWithSnapshotProtectionAsync(
+                conn,
+                options,
+                async (openConn, innerCt) =>
+                {
+                    await using var cmd = openConn.CreateCommand();
+                    cmd.CommandText = rekeySql;
+                    await cmd.ExecuteNonQueryAsync(innerCt).ConfigureAwait(false);
+                },
+                ct).ConfigureAwait(false);
+
+            LastMigrationReport = report;
+            if (report.IntegrityCheckPassed
+                && report.Outcome is MigrationOutcome.UpToDate or MigrationOutcome.Migrated)
+            {
+                _hexKey = newHexKey;
+            }
+
+            return report;
         }
         finally
         {
@@ -465,7 +719,44 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
             await InitializeAsync(ct).ConfigureAwait(false);
     }
 
-    private async Task<SqliteConnection> OpenEncryptedConnectionAsync(CancellationToken ct)
+    private MigrationOptions BuildMigrationOptions(int maxRetainedSnapshots) => new()
+    {
+        ApplicationId = ApplicationId,
+        CurrentAppVersion = _currentAppVersion,
+        DatabaseFilePath = _databasePath,
+        SnapshotDirectory = _snapshotDirectory,
+        MaxRetainedSnapshots = Math.Max(1, maxRetainedSnapshots),
+        RequireIntegrityCheckBeforeAndAfter = true,
+        LegacyBaselineVersionProbeAsync = ProbeLegacySchemaVersionAsync,
+        PrepareDatabaseFileReplacementAsync = static _ =>
+        {
+            SqliteConnection.ClearAllPools();
+            return ValueTask.CompletedTask;
+        },
+    };
+
+    private static async ValueTask<int> ProbeLegacySchemaVersionAsync(DbConnection connection, CancellationToken ct)
+    {
+        await using (var userVersionCmd = connection.CreateCommand())
+        {
+            userVersionCmd.CommandText = "PRAGMA user_version;";
+            var scalar = await userVersionCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            var userVersion = scalar is null or DBNull ? 0 : Convert.ToInt32(scalar, CultureInfo.InvariantCulture);
+            if (userVersion > 0)
+            {
+                return userVersion;
+            }
+        }
+
+        // Pre-Wave-35 Palma vaults created family_members directly with PRAGMA user_version == 0.
+        // Report them as baseline v1 so Wave 35 upgrades them forward seamlessly with zero data loss.
+        await using var legacyProbeCmd = connection.CreateCommand();
+        legacyProbeCmd.CommandText = "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'family_members';";
+        var existingTable = await legacyProbeCmd.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+        return string.Equals(existingTable, "family_members", StringComparison.Ordinal) ? 1 : 0;
+    }
+
+    private SqliteConnection CreateEncryptedConnection()
     {
         var csb = new SqliteConnectionStringBuilder
         {
@@ -474,21 +765,43 @@ public sealed class PalmaVaultStore : IPalmaVaultStore
             Pooling = false,
         };
         var conn = new SqliteConnection(csb.ToString());
-        await conn.OpenAsync(ct).ConfigureAwait(false);
+        var activeHexKey = _hexKey;
 
-        await using (var keyCmd = conn.CreateCommand())
+        // CRITICAL for SQLCipher across Wave 35 snapshot close/reopen cycles:
+        // Re-apply PRAGMA key synchronously whenever the connection transitions to Open.
+        conn.StateChange += (_, args) =>
         {
-            keyCmd.CommandText = $"PRAGMA key = \"x'{_hexKey}'\"; PRAGMA cipher_memory_security = ON;";
-            await keyCmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
+            if (args.CurrentState == ConnectionState.Open)
+            {
+                ApplySqlCipherKeySync(conn, activeHexKey);
+            }
+        };
+        return conn;
+    }
 
-        await using (var checkCmd = conn.CreateCommand())
+    private static void ApplySqlCipherKeySync(SqliteConnection conn, string hexKey)
+    {
+        using var keyCmd = conn.CreateCommand();
+        keyCmd.CommandText = $"PRAGMA key = \"x'{hexKey}'\"; PRAGMA cipher_memory_security = ON;";
+        keyCmd.ExecuteNonQuery();
+    }
+
+    private async Task<SqliteConnection> OpenEncryptedConnectionAsync(CancellationToken ct)
+    {
+        var conn = CreateEncryptedConnection();
+        try
         {
+            await conn.OpenAsync(ct).ConfigureAwait(false);
+            await using var checkCmd = conn.CreateCommand();
             checkCmd.CommandText = "SELECT count(*) FROM sqlite_master;";
             _ = await checkCmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            return conn;
         }
-
-        return conn;
+        catch
+        {
+            await conn.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     private static async Task<ImmutableArray<T>> ReadJsonRowsAsync<T>(SqliteConnection conn, string sql, CancellationToken ct)

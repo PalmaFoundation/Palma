@@ -68,7 +68,7 @@ trap cleanup EXIT
 mkdir -p "${PUBLISH_DIR}" "${DOTNET_HOME}" "${OUTPUT_DIR}"
 
 echo "[1/6] Publishing Palma.Desktop (Release, osx-arm64, self-contained, single-threaded hygiene)..."
-OFFLINE_RUNTIME_PACK_VERSION="${PALMA_OFFLINE_RUNTIME_PACK_VERSION:-10.0.12}"
+OFFLINE_RUNTIME_PACK_VERSION="${PALMA_OFFLINE_RUNTIME_PACK_VERSION:-10.0.16}"
 (
   cd "${APP_ROOT}"
   HOME="${DOTNET_HOME}" \
