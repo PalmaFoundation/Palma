@@ -7,6 +7,7 @@ using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.AI.Abstractions;
 using Innvt.Framework.AI.Ava;
 using Innvt.Framework.Contracts.Crypto;
+using Innvt.Framework.Contracts.Onboarding;
 using Innvt.Framework.Core.Lifecycle;
 using Innvt.Framework.Core.Onboarding;
 using Microsoft.Data.Sqlite;
@@ -651,6 +652,95 @@ public sealed class PalmaCoreAndVaultTests
             Assert.DoesNotContain("Aarav", restoredGedcom!, StringComparison.Ordinal);
             Assert.DoesNotContain("Ananya", restoredGedcom!, StringComparison.Ordinal);
             Assert.Contains(FamilyPrivacyGuard.RedactedMinorDisplayName, restoredGedcom!, StringComparison.Ordinal);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Wave34_ArchiveAndResetForFreshStart_And_Legacy_Terms_Guard_Work_Across_LocalSource_And_OpenSource_Contracts()
+    {
+        // 1. Pure OpenSource policy check (Palma.Core)
+        Assert.True(PalmaOnboardingTermsPolicy.RequiresInitialTermsAcceptance(null));
+        Assert.True(PalmaOnboardingTermsPolicy.RequiresInitialTermsAcceptance("   "));
+        Assert.True(PalmaOnboardingTermsPolicy.RequiresInitialTermsAcceptance("legacy-2026"));
+        Assert.True(PalmaOnboardingTermsPolicy.RequiresInitialTermsAcceptance("LEGACY-v0"));
+        Assert.False(PalmaOnboardingTermsPolicy.RequiresInitialTermsAcceptance(PalmaOnboardingTermsPolicy.CurrentTermsVersion));
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave34-reset-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var localVaultRoot = Path.Combine(tempRoot, "vault");
+        var ossStateDir = Path.Combine(tempRoot, "oss-state");
+
+        try
+        {
+            // 2. LocalSource (InnvtOnboardingGate + PalmaOnboardingBackupCoordinator)
+            Directory.CreateDirectory(stateDir);
+            Directory.CreateDirectory(localVaultRoot);
+            var store = new InnvtOnboardingStateStore(stateDir);
+            store.Save(new InnvtOnboardingState
+            {
+                SchemaVersion = InnvtOnboardingState.CurrentSchemaVersion,
+                OnboardingCompleted = true,
+                TermsAcceptedVersion = "legacy-2026-pre-wave33",
+                LastSeenAppVersion = "0.1.0",
+                BackupProvider = InnvtBackupProvider.LocalOnly,
+                BackupCadence = InnvtBackupCadence.Daily,
+            });
+
+            // Legacy terms version MUST NEVER silently bypass Wave 33 visual onboarding
+            var legacyCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, legacyCoordinator.EvaluateStartupRoute("0.1.0"));
+
+            // Complete onboarding properly, place a sample vault file, then Archive & ResetForFreshStart()
+            legacyCoordinator.CompleteOnboarding(InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, "0.1.0");
+            Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, legacyCoordinator.EvaluateStartupRoute("0.1.0"));
+
+            var existingDataFile = Path.Combine(localVaultRoot, "unreadable-family.db");
+            File.WriteAllText(existingDataFile, "corrupted-test-payload");
+
+            var resetResult = legacyCoordinator.ArchiveLocalDataAndResetForFreshStart("0.1.0");
+            Assert.False(File.Exists(existingDataFile));
+            Assert.True(File.Exists(Path.Combine(resetResult.ArchiveDirectory, "unreadable-family.db")));
+            Assert.True(resetResult.ArchivedEntriesCount >= 1);
+            Assert.False(resetResult.ResetState.OnboardingCompleted);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, resetResult.NextStartupRoute);
+
+            // Re-opening from disk MUST deterministically route to FirstTimeOnboarding
+            var afterResetCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, localVaultRoot);
+            Assert.Equal(InnvtStartupRouteDecision.FirstTimeOnboarding, afterResetCoordinator.EvaluateStartupRoute("0.1.0"));
+
+            // 3. OpenSource Contract (Innvt.Framework.Contracts.Onboarding.InnvtContractOnboardingGate)
+            var ossStore = new FileInnvtContractOnboardingStore(ossStateDir);
+            ossStore.Save(new InnvtContractOnboardingState(
+                HasCompletedOnboarding: true,
+                AcceptedTermsVersion: "legacy-pre-wave33",
+                LastSeenAppVersion: "0.1.0",
+                SelectedBackupProvider: InnvtContractBackupProvider.LocalOnly,
+                BackupCadence: InnvtContractBackupCadence.Daily,
+                CustomBackupDirectory: null,
+                UpdatedAtUtc: DateTimeOffset.UtcNow));
+
+            var ossGate = new InnvtContractOnboardingGate(ossStore);
+            Assert.True(InnvtContractOnboardingGate.RequiresInitialTermsAcceptance("legacy-pre-wave33"));
+            Assert.Equal(InnvtContractStartupRoute.FirstTimeOnboarding, ossGate.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+
+            ossStore.Save(new InnvtContractOnboardingState(
+                HasCompletedOnboarding: true,
+                AcceptedTermsVersion: PalmaOnboardingTermsPolicy.CurrentTermsVersion,
+                LastSeenAppVersion: "0.1.0",
+                SelectedBackupProvider: InnvtContractBackupProvider.LocalOnly,
+                BackupCadence: InnvtContractBackupCadence.Daily,
+                CustomBackupDirectory: null,
+                UpdatedAtUtc: DateTimeOffset.UtcNow));
+            Assert.Equal(InnvtContractStartupRoute.WorkspaceReady, ossGate.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
+
+            ossGate.ResetForFreshStart();
+            Assert.Null(ossStore.TryLoad());
+            Assert.Equal(InnvtContractStartupRoute.FirstTimeOnboarding, ossGate.EvaluateStartupRoute("0.1.0", hasWhatsNewContent: true));
         }
         finally
         {

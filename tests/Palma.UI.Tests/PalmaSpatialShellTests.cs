@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Avalonia.Presentation;
 using SkiaSharp;
 using Palma.Desktop;
@@ -217,12 +218,13 @@ public sealed class PalmaSpatialShellTests
             Assert.True(firstRunVm.IsWorkspaceVisible);
             Assert.Equal(InnvtStartupRouteDecision.WorkspaceReady, firstRunVm.StartupRoute);
 
-            // 2. Version bump to 0.2.0 -> UpdateWhatsNew shown ONCE
+            // 2. Version bump to 0.2.0 -> UpdateWhatsNew shown ONCE inside exclusive StartupGateOverlayHost
             var bumpedCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
             var whatsNewVm = new PalmaShellViewModel(bumpedCoordinator, evaluateStartupGate: true, appVersionOverride: "0.2.0");
             Assert.Equal(InnvtStartupRouteDecision.WhatsNewUpdate, whatsNewVm.StartupRoute);
+            Assert.Equal(InnvtStartupStage.WhatsNew, whatsNewVm.ActiveStartupStage);
             Assert.False(whatsNewVm.IsFirstRunOnboardingVisible);
-            Assert.True(whatsNewVm.IsWorkspaceVisible);
+            Assert.False(whatsNewVm.IsWorkspaceVisible);
             Assert.True(whatsNewVm.IsWhatsNewVisible);
 
             var whatsNewView = new MainShellView { DataContext = whatsNewVm };
@@ -266,6 +268,93 @@ public sealed class PalmaSpatialShellTests
             Assert.True(steadyVm.IsTermsDialogOpen);
             steadyVm.CloseTermsDialogCommand.Execute(null);
             Assert.False(steadyVm.IsTermsDialogOpen);
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Wave34_Calm_SingleSurface_StartupRecovery_Hides_Workspace_Keeps_Diagnostics_Collapsed_And_Resets_To_FirstRun()
+    {
+        HeadlessAvaloniaHarness.EnsureInitialized();
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-ui-wave34-recovery-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var vaultRoot = Path.Combine(tempRoot, "vault");
+        var outDir = ResolveArtifactsParityDir();
+
+        try
+        {
+            Directory.CreateDirectory(stateDir);
+            Directory.CreateDirectory(vaultRoot);
+            File.WriteAllText(Path.Combine(vaultRoot, "existing-family.db"), "simulated-corrupt-store");
+
+            // Complete onboarding once, then simulate unreadable local startup storage on next boot
+            var seed = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
+            seed.CompleteOnboarding(InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, "0.1.0");
+
+            var storageHealthy = false;
+            var failingCoordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(
+                stateDir,
+                vaultRoot,
+                storageHealthProbe: () => storageHealthy);
+
+            var vm = new PalmaShellViewModel(failingCoordinator, evaluateStartupGate: true);
+            Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+            Assert.True(vm.IsStartupRecoveryVisible);
+            Assert.False(vm.IsWorkspaceVisible);
+            Assert.False(vm.IsFirstRunOnboardingVisible);
+            Assert.False(vm.IsWhatsNewVisible);
+
+            // Calm plain-English copy: ZERO raw keychain/sqlcipher/vault jargon in visible title/summary
+            var visibleCopy = $"{vm.StartupRecoveryTitle} {vm.StartupRecoverySummary}";
+            Assert.DoesNotContain("keychain", visibleCopy, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("sqlcipher", visibleCopy, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("vault", visibleCopy, StringComparison.OrdinalIgnoreCase);
+            Assert.False(string.IsNullOrWhiteSpace(vm.StartupRecoveryDiagnostics));
+
+            var view = new MainShellView { DataContext = vm };
+            Assert.Equal(InnvtStartupStage.StartupRecovery, view.StartupGate.ActiveStage);
+            Assert.False(view.RecoveryHost.IsTechnicalDetailsExpanded);
+
+            // Render calm single-surface Desktop Dark & Mobile Light Retina 2x PNGs
+            using (var desktopRecoveryBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "10-wave34-startup-recovery-dark-2x.png")))
+            {
+                Assert.Equal(2560, desktopRecoveryBmp.Width);
+                AssertNonBlankVisual(desktopRecoveryBmp, "Wave 34 Desktop Dark Calm Startup Recovery");
+            }
+
+            using (var mobileRecoveryBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 393, 852, ThemeVariant.Light, Path.Combine(outDir, "11-wave34-startup-recovery-mobile-light-2x.png")))
+            {
+                Assert.Equal(786, mobileRecoveryBmp.Width);
+                AssertNonBlankVisual(mobileRecoveryBmp, "Wave 34 Mobile Light Calm Startup Recovery");
+            }
+
+            // Retry while unhealthy remains on single calm recovery surface with calm status message
+            vm.RetryStartupRecoveryCommand.Execute(null);
+            Assert.Equal(InnvtStartupStage.StartupRecovery, vm.ActiveStartupStage);
+            Assert.False(string.IsNullOrWhiteSpace(vm.StartupRecoveryStatusMessage));
+
+            // Non-blocking Quit callback fires cleanly
+            var quitCallbackCount = 0;
+            vm.QuitRequestedCallback = () => quitCallbackCount++;
+            vm.QuitApplicationCommand.Execute(null);
+            Assert.True(vm.QuitWasRequested);
+            Assert.Equal(1, quitCallbackCount);
+
+            // Archive & Start Fresh safely moves data and resets gate into Wave 33 First-Run Onboarding
+            storageHealthy = true;
+            vm.ArchiveAndStartFreshCommand.Execute(null);
+            Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
+            Assert.True(vm.IsFirstRunOnboardingVisible);
+            Assert.False(vm.IsStartupRecoveryVisible);
+            Assert.False(vm.IsWorkspaceVisible);
+            Assert.False(vm.OnboardingCoordinator.CurrentState.OnboardingCompleted);
         }
         finally
         {

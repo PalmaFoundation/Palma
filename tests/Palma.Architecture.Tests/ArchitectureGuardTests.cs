@@ -351,7 +351,7 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("<fw:InnvtWhatsNewDialog", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtBackupPreferenceStep", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtExpandableAgreementCard", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("IsVisible=\"{Binding IsWorkspaceVisible}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("ActiveStage=\"{Binding ActiveStartupStage}\"", mainShellAxaml, StringComparison.Ordinal);
 
         // Settings re-entry commands exposed cleanly
         Assert.Contains("OpenBackupSettingsCommand", vaultViewAxaml, StringComparison.Ordinal);
@@ -392,5 +392,29 @@ public sealed class ArchitectureGuardTests
             var actualHash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(hookPath)));
             Assert.Equal(expectedPrePushSha, actualHash);
         }
+    }
+
+    [Fact]
+    public void Wave34_Calm_StartupRecovery_GateOverlay_And_ResetForFreshStart_Are_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml"));
+        var mainShellCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml.cs"));
+        var coordinatorCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Infrastructure", "Storage", "PalmaOnboardingBackupCoordinator.cs"));
+        var desktopProgram = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "Program.cs"));
+
+        Assert.Contains("<fwonb:InnvtStartupGateOverlayHost", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtStartupRecoveryHost", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("DetailDiagnostics=\"{Binding StartupRecoveryDiagnostics}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("QuitCommand=\"{Binding QuitApplicationCommand}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("StartupRecoveryHost.LogoContent", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("ResetForFreshStart()", coordinatorCs, StringComparison.Ordinal);
+        Assert.Contains("QuitRequestedCallback", desktopProgram, StringComparison.Ordinal);
+
+        // Visible calm startup recovery copy MUST stay jargon-free
+        var visibleCopy = $"{Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.CalmRecoveryTitle} {Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.CalmRecoverySummary}";
+        Assert.DoesNotContain("keychain", visibleCopy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("sqlcipher", visibleCopy, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("vault", visibleCopy, StringComparison.OrdinalIgnoreCase);
     }
 }

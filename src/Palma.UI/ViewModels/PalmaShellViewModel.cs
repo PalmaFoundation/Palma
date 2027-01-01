@@ -7,8 +7,10 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Avalonia.Presentation;
 using Palma.Core.Domain;
 using Palma.Core.Services;
@@ -40,7 +42,18 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private bool _isCompactViewport;
     [ObservableProperty] private bool _isTabletSplitViewport;
 
+    [ObservableProperty] private InnvtStartupStage _activeStartupStage = InnvtStartupStage.Workspace;
     [ObservableProperty] private InnvtStartupRouteDecision _startupRoute = InnvtStartupRouteDecision.WorkspaceReady;
+    [ObservableProperty] private bool _isStartupRecoveryVisible;
+    [ObservableProperty] private InnvtStartupRecoveryReason _startupRecoveryReason = InnvtStartupRecoveryReason.ProfileCorruptOrLocked;
+    [ObservableProperty] private string _startupRecoveryTitle = PalmaOnboardingBackupCoordinator.CalmRecoveryTitle;
+    [ObservableProperty] private string _startupRecoverySummary = PalmaOnboardingBackupCoordinator.CalmRecoverySummary;
+    [ObservableProperty] private string? _startupRecoveryDiagnostics;
+    [ObservableProperty] private string? _startupRecoveryArchivePreview;
+    [ObservableProperty] private string? _startupRecoveryStatusMessage;
+    [ObservableProperty] private bool _isStartupRecoveryBusy;
+    [ObservableProperty] private string? _startupRecoveryBusyMessage;
+
     [ObservableProperty] private bool _isFirstRunOnboardingVisible;
     [ObservableProperty] private bool _isWhatsNewVisible;
     [ObservableProperty] private bool _isBackupSettingsSheetOpen;
@@ -141,12 +154,29 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>
     /// Creates a live cross-platform session (macOS, Windows, Linux, iOS, Android) whose zero-flash
-    /// 3-state startup gate (<c>FirstTimeOnboarding</c> → <c>WhatsNewUpdate</c> → <c>WorkspaceReady</c>)
-    /// is evaluated synchronously from <see cref="Innvt.Framework.Core.Onboarding.InnvtOnboardingStateStore"/>
-    /// before mounting the first visual frame.
+    /// startup gate (<c>StartupRecovery</c> → <c>FirstTimeOnboarding</c> → <c>WhatsNewUpdate</c> → <c>WorkspaceReady</c>)
+    /// is evaluated synchronously before mounting the first visual frame.
     /// </summary>
-    public static PalmaShellViewModel CreateForLiveSession(string? appDataRoot = null) =>
-        new(PalmaOnboardingBackupCoordinator.CreateForLiveApp(appDataRoot), evaluateStartupGate: true);
+    public static PalmaShellViewModel CreateForLiveSession(string? appDataRoot = null)
+    {
+        try
+        {
+            var coordinator = PalmaOnboardingBackupCoordinator.CreateForLiveApp(appDataRoot);
+            return new PalmaShellViewModel(coordinator, evaluateStartupGate: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            var fallback = PalmaOnboardingBackupCoordinator.CreateInMemoryPreview();
+            var vm = new PalmaShellViewModel(fallback, evaluateStartupGate: false);
+            vm.EnterStartupRecovery(PalmaOnboardingBackupCoordinator.BuildCalmRecoveryDescriptor(
+                InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                $"reason=ProfileCorruptOrLocked; appId=com.palma.app; exception={ex.GetType().Name}; message={ex.Message}"));
+            return vm;
+        }
+    }
+
+    public Action? QuitRequestedCallback { get; set; }
+    public bool QuitWasRequested { get; private set; }
 
     public PalmaOnboardingBackupCoordinator OnboardingCoordinator => _onboardingCoordinator;
     public IReadOnlyList<InnvtOnboardingStoryItem> OnboardingStoryItems => PalmaOnboardingBackupCoordinator.DefaultStoryItems;
@@ -156,7 +186,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     public string AcceptedTermsVersionDisplay =>
         _onboardingCoordinator.CurrentState.TermsAcceptedVersion ?? PalmaOnboardingBackupCoordinator.CurrentTermsVersion;
 
-    public bool IsWorkspaceVisible => !IsFirstRunOnboardingVisible;
+    public bool IsWorkspaceVisible => ActiveStartupStage == InnvtStartupStage.Workspace;
     public bool IsCourtyardVisible => !IsWelcomeVisible && ActiveNavId == "courtyard";
     public bool IsTreeVisible => !IsWelcomeVisible && ActiveNavId == "tree";
     public bool IsStoriesVisible => !IsWelcomeVisible && ActiveNavId == "stories";
@@ -171,6 +201,14 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     partial void OnIsCompactViewportChanged(bool value)
     {
         OnPropertyChanged(nameof(CompactFeedColumnSpan));
+    }
+
+    partial void OnActiveStartupStageChanged(InnvtStartupStage value)
+    {
+        IsStartupRecoveryVisible = value == InnvtStartupStage.StartupRecovery;
+        IsFirstRunOnboardingVisible = value == InnvtStartupStage.FirstTimeOnboarding;
+        IsWhatsNewVisible = value == InnvtStartupStage.WhatsNew;
+        OnPropertyChanged(nameof(IsWorkspaceVisible));
     }
 
     partial void OnIsFirstRunOnboardingVisibleChanged(bool value)
@@ -340,8 +378,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         SyncOnboardingAndBackupProperties();
 
         StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
-        IsFirstRunOnboardingVisible = false;
-        IsWhatsNewVisible = false;
+        ActiveStartupStage = InnvtStartupStage.Workspace;
         SelectSection("courtyard");
     }
 
@@ -353,10 +390,12 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
             _onboardingCoordinator.MarkWhatsNewSeen(_effectiveAppVersion);
         }
 
-        IsWhatsNewVisible = false;
         StartupRoute = IsFirstRunOnboardingVisible
             ? InnvtStartupRouteDecision.FirstTimeOnboarding
             : InnvtStartupRouteDecision.WorkspaceReady;
+        ActiveStartupStage = IsFirstRunOnboardingVisible
+            ? InnvtStartupStage.FirstTimeOnboarding
+            : InnvtStartupStage.Workspace;
     }
 
     [RelayCommand]
@@ -367,7 +406,73 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         IsRedactionSheetOpen = false;
         IsBackupSettingsSheetOpen = false;
         IsTermsDialogOpen = false;
-        IsWhatsNewVisible = true;
+        ActiveStartupStage = InnvtStartupStage.WhatsNew;
+    }
+
+    /// <summary>
+    /// Enters the calm single-surface Wave 34 <c>InnvtStartupRecoveryHost</c> stage while hiding
+    /// workspace panes cleanly and keeping technical details collapsed by default.
+    /// </summary>
+    public void EnterStartupRecovery(PalmaStartupRecoveryDescriptor descriptor)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        StartupRecoveryReason = descriptor.Reason;
+        StartupRecoveryTitle = descriptor.ErrorTitle;
+        StartupRecoverySummary = descriptor.ErrorSummary;
+        StartupRecoveryDiagnostics = descriptor.DetailDiagnostics;
+        StartupRecoveryArchivePreview = descriptor.ArchiveDestinationPreview;
+        StartupRecoveryStatusMessage = null;
+        IsStartupRecoveryBusy = false;
+        StartupRecoveryBusyMessage = null;
+        ActiveStartupStage = InnvtStartupStage.StartupRecovery;
+    }
+
+    [RelayCommand]
+    private void RetryStartupRecovery()
+    {
+        if (_onboardingCoordinator.TryVerifyStartupStorage(out var recovery) || recovery is null)
+        {
+            StartupRecoveryStatusMessage = null;
+            StartupRecoveryDiagnostics = null;
+            RouteFromOnboardingGate();
+            return;
+        }
+
+        StartupRecoveryReason = recovery.Reason;
+        StartupRecoveryTitle = recovery.ErrorTitle;
+        StartupRecoverySummary = recovery.ErrorSummary;
+        StartupRecoveryDiagnostics = recovery.DetailDiagnostics;
+        StartupRecoveryArchivePreview = recovery.ArchiveDestinationPreview;
+        StartupRecoveryStatusMessage = "We still couldn't open your saved family space. Your files remain untouched.";
+        ActiveStartupStage = InnvtStartupStage.StartupRecovery;
+    }
+
+    [RelayCommand]
+    private void ArchiveAndStartFresh()
+    {
+        IsStartupRecoveryBusy = true;
+        StartupRecoveryBusyMessage = "Safely archiving existing files and preparing a clean setup…";
+        try
+        {
+            var result = _onboardingCoordinator.ArchiveLocalDataAndResetForFreshStart(_effectiveAppVersion);
+            SyncOnboardingAndBackupProperties();
+            StartupRecoveryDiagnostics = null;
+            StartupRecoveryStatusMessage = null;
+            StartupRoute = result.NextStartupRoute;
+            ActiveStartupStage = InnvtStartupStage.FirstTimeOnboarding;
+        }
+        finally
+        {
+            IsStartupRecoveryBusy = false;
+            StartupRecoveryBusyMessage = null;
+        }
+    }
+
+    [RelayCommand]
+    private void QuitApplication()
+    {
+        QuitWasRequested = true;
+        QuitRequestedCallback?.Invoke();
     }
 
     [RelayCommand]
@@ -629,16 +734,29 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         if (!evaluateStartupGate)
         {
             StartupRoute = InnvtStartupRouteDecision.WorkspaceReady;
-            IsFirstRunOnboardingVisible = false;
-            IsWhatsNewVisible = false;
+            ActiveStartupStage = InnvtStartupStage.Workspace;
             return;
         }
 
+        if (!_onboardingCoordinator.TryVerifyStartupStorage(out var recovery) && recovery is not null)
+        {
+            EnterStartupRecovery(recovery);
+            return;
+        }
+
+        RouteFromOnboardingGate();
+    }
+
+    private void RouteFromOnboardingGate()
+    {
         var route = _onboardingCoordinator.EvaluateStartupRoute(_effectiveAppVersion, hasReleaseHighlights: true);
         StartupRoute = route;
-        IsFirstRunOnboardingVisible = route == InnvtStartupRouteDecision.FirstTimeOnboarding;
-        IsWhatsNewVisible = route == InnvtStartupRouteDecision.WhatsNewUpdate;
-        OnPropertyChanged(nameof(IsWorkspaceVisible));
+        ActiveStartupStage = route switch
+        {
+            InnvtStartupRouteDecision.FirstTimeOnboarding => InnvtStartupStage.FirstTimeOnboarding,
+            InnvtStartupRouteDecision.WhatsNewUpdate => InnvtStartupStage.WhatsNew,
+            _ => InnvtStartupStage.Workspace,
+        };
     }
 
     private void SyncOnboardingAndBackupProperties()

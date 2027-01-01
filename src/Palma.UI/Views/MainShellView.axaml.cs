@@ -13,6 +13,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Innvt.Framework.Avalonia.Controls;
+using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Palma.UI.Controls;
 using Palma.UI.ViewModels;
 
@@ -33,7 +34,15 @@ public partial class MainShellView : UserControl
         drawerAvaMark.Bind(Shape.FillProperty, AskAvaDrawerTitle.GetObservable(TextBlock.ForegroundProperty));
         AskAvaDrawerMarkHost.Content = drawerAvaMark;
 
-        // Reuse Figma master 3:2 PalmaLogoSlot inside Framework Wave 33 Onboarding & What's New controls
+        // Reuse Figma master 3:2 PalmaLogoSlot inside Framework Wave 33/34 Recovery, Onboarding & What's New controls
+        StartupRecoveryHost.LogoContent = new PalmaLogoSlot
+        {
+            Name = "PART_RecoveryPalmaLogo",
+            SlotSize = 28d,
+            ShowBadgeContainer = true,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         OnboardingFlowHost.LogoContent = new PalmaLogoSlot
         {
             Name = "PART_OnboardingPalmaLogo",
@@ -91,6 +100,8 @@ public partial class MainShellView : UserControl
     }
 
     public InnvtSpatialShell Shell => SpatialShell;
+    public InnvtStartupGateOverlayHost StartupGate => StartupGateHost;
+    public InnvtStartupRecoveryHost RecoveryHost => StartupRecoveryHost;
     public InnvtOnboardingFlowHost OnboardingHost => OnboardingFlowHost;
     public InnvtWhatsNewDialog WhatsNewOverlay => WhatsNewDialog;
     public InnvtBackupPreferenceStep BackupSettingsStep => SettingsBackupPreferenceStep;
@@ -135,8 +146,8 @@ public partial class MainShellView : UserControl
         if (DataContext is not PalmaShellViewModel vm)
             return;
 
-        // First-run onboarding MUST NEVER auto-dismiss or be bypassed via Escape/shortcuts.
-        if (vm.IsFirstRunOnboardingVisible)
+        // Startup recovery and first-run onboarding MUST NEVER auto-dismiss or be bypassed via Escape/shortcuts.
+        if (vm.IsStartupRecoveryVisible || vm.IsFirstRunOnboardingVisible)
             return;
 
         if (e.Key == Key.Escape && vm.IsWhatsNewVisible)

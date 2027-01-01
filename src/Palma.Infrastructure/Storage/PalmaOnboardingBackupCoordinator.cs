@@ -6,8 +6,30 @@ using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Contracts.Crypto;
 using Innvt.Framework.Core.Onboarding;
 using Palma.Core.Domain;
+using Palma.Core.Services;
 
 namespace Palma.Infrastructure.Storage;
+
+/// <summary>
+/// Calm single-surface startup recovery descriptor pairing plain-English user copy (zero raw
+/// storage/crypto jargon) with collapsed technical diagnostics for <c>InnvtStartupRecoveryHost</c>.
+/// </summary>
+public sealed record PalmaStartupRecoveryDescriptor(
+    InnvtStartupRecoveryReason Reason,
+    string ErrorTitle,
+    string ErrorSummary,
+    string DetailDiagnostics,
+    string ArchiveDestinationPreview);
+
+/// <summary>
+/// Receipt produced after archiving unreadable local files and resetting onboarding via
+/// <see cref="IInnvtOnboardingGate.ResetForFreshStart"/>.
+/// </summary>
+public sealed record PalmaArchiveResetResult(
+    string ArchiveDirectory,
+    int ArchivedEntriesCount,
+    InnvtOnboardingState ResetState,
+    InnvtStartupRouteDecision NextStartupRoute);
 
 /// <summary>
 /// Result produced after writing a CNSA 2.0 encrypted family-tree archive (<c>INNVTKE1</c> +
@@ -73,9 +95,13 @@ public sealed class InMemoryPalmaOnboardingStateStore : IInnvtOnboardingStateSto
 public sealed class PalmaOnboardingBackupCoordinator
 {
     public const string CurrentAppVersion = "0.1.0";
-    public const string CurrentTermsVersion = "palma-terms-2026.1";
+    public const string CurrentTermsVersion = PalmaOnboardingTermsPolicy.CurrentTermsVersion;
     public const string BackupFolderAppName = "Palma";
     public const string BackupArchiveFileName = "palma-family-vault.innvtke1.json";
+
+    public const string CalmRecoveryTitle = "We couldn't open your saved family space";
+    public const string CalmRecoverySummary =
+        "Palma couldn't open your saved family data on this device right now. Your existing files are safe and unchanged. Try again, safely archive them to start fresh, or quit.";
 
     public static readonly InnvtAppIdentity CanonicalBackupIdentity = new(
         brandId: "palma",
@@ -136,16 +162,20 @@ public sealed class PalmaOnboardingBackupCoordinator
             "SQLCipher 4.19.0 AES-256 · MemKernel U > T > A · 0 telemetry.");
 
     private readonly IInnvtOnboardingStateStore _store;
-    private readonly InnvtOnboardingGate _gate;
+    private readonly IInnvtOnboardingGate _gate;
     private readonly InnvtBackupLocationResolver _locationResolver;
     private readonly PalmaPqcBackupService _pqcBackupService;
     private readonly string _localBackupRoot;
+    private readonly string? _stateDirectory;
+    private readonly Func<bool>? _storageHealthProbe;
 
     public PalmaOnboardingBackupCoordinator(
         IInnvtOnboardingStateStore store,
         string localBackupRoot,
         IInnvtBackupEnvironmentProbe? probe = null,
-        PalmaPqcBackupService? pqcBackupService = null)
+        PalmaPqcBackupService? pqcBackupService = null,
+        string? stateDirectory = null,
+        Func<bool>? storageHealthProbe = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentException.ThrowIfNullOrWhiteSpace(localBackupRoot);
@@ -155,6 +185,10 @@ public sealed class PalmaOnboardingBackupCoordinator
         _locationResolver = new InnvtBackupLocationResolver(probe);
         _pqcBackupService = pqcBackupService ?? new PalmaPqcBackupService();
         _localBackupRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(localBackupRoot));
+        _stateDirectory = string.IsNullOrWhiteSpace(stateDirectory)
+            ? null
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(stateDirectory));
+        _storageHealthProbe = storageHealthProbe;
     }
 
     public static PalmaOnboardingBackupCoordinator CreateForLiveApp(
@@ -172,14 +206,15 @@ public sealed class PalmaOnboardingBackupCoordinator
         Directory.CreateDirectory(localBackupRoot);
 
         var store = new InnvtOnboardingStateStore(stateDir);
-        return new PalmaOnboardingBackupCoordinator(store, localBackupRoot, probe, pqcBackupService);
+        return new PalmaOnboardingBackupCoordinator(store, localBackupRoot, probe, pqcBackupService, stateDirectory: stateDir);
     }
 
     public static PalmaOnboardingBackupCoordinator CreateForDirectory(
         string stateDirectory,
         string localBackupRoot,
         IInnvtBackupEnvironmentProbe? probe = null,
-        PalmaPqcBackupService? pqcBackupService = null)
+        PalmaPqcBackupService? pqcBackupService = null,
+        Func<bool>? storageHealthProbe = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(localBackupRoot);
@@ -188,7 +223,7 @@ public sealed class PalmaOnboardingBackupCoordinator
         Directory.CreateDirectory(localBackupRoot);
 
         var store = new InnvtOnboardingStateStore(stateDirectory);
-        return new PalmaOnboardingBackupCoordinator(store, localBackupRoot, probe, pqcBackupService);
+        return new PalmaOnboardingBackupCoordinator(store, localBackupRoot, probe, pqcBackupService, stateDirectory, storageHealthProbe);
     }
 
     public static PalmaOnboardingBackupCoordinator CreateInMemoryPreview(
@@ -216,8 +251,10 @@ public sealed class PalmaOnboardingBackupCoordinator
     }
 
     public InnvtOnboardingState CurrentState => _gate.CurrentState;
+    public IInnvtOnboardingGate OnboardingGate => _gate;
     public PalmaPqcBackupService PqcBackupService => _pqcBackupService;
     public string LocalBackupRoot => _localBackupRoot;
+    public string? StateDirectory => _stateDirectory;
 
     public IReadOnlyList<InnvtDetectedBackupLocation> DetectBackupLocations() =>
         _locationResolver.DetectLocations(BackupFolderAppName, _localBackupRoot);
@@ -266,7 +303,132 @@ public sealed class PalmaOnboardingBackupCoordinator
         InnvtBackupCadence cadence) =>
         _gate.UpdateBackupPreference(provider, customFolderPath, cadence);
 
-    public void ResetState() => _store.Reset();
+    public void ResetState() => _gate.ResetForFreshStart();
+
+    /// <summary>
+    /// Resets onboarding via <see cref="IInnvtOnboardingGate.ResetForFreshStart"/> so subsequent
+    /// startup routing deterministically opens Wave 33 visual onboarding instead of bypassing it.
+    /// </summary>
+    public InnvtOnboardingState ResetForFreshStart() => _gate.ResetForFreshStart();
+
+    /// <summary>
+    /// Checks whether local startup storage is readable; returns a calm plain-English recovery
+    /// descriptor with technical diagnostics strictly isolated in <c>DetailDiagnostics</c> on failure.
+    /// </summary>
+    public bool TryVerifyStartupStorage(out PalmaStartupRecoveryDescriptor? recoveryDescriptor)
+    {
+        try
+        {
+            if (_storageHealthProbe is not null && !_storageHealthProbe())
+            {
+                recoveryDescriptor = BuildCalmRecoveryDescriptor(
+                    InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                    technicalDiagnostics: $"reason=ProfileCorruptOrLocked; appId=com.palma.app; stateDir={_stateDirectory ?? "(in-memory)"}; localRoot={_localBackupRoot}; detail=storage_health_probe_failed",
+                    archiveRootBase: _localBackupRoot);
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_stateDirectory) && Directory.Exists(_stateDirectory))
+            {
+                EnsureTargetIsNotSymlink(_stateDirectory);
+            }
+
+            if (Directory.Exists(_localBackupRoot))
+            {
+                EnsureTargetIsNotSymlink(_localBackupRoot);
+            }
+
+            recoveryDescriptor = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            recoveryDescriptor = BuildCalmRecoveryDescriptor(
+                InnvtStartupRecoveryReason.ProfileCorruptOrLocked,
+                technicalDiagnostics: $"reason=ProfileCorruptOrLocked; appId=com.palma.app; exception={ex.GetType().Name}; message={ex.Message}",
+                archiveRootBase: _localBackupRoot);
+            return false;
+        }
+    }
+
+    public static PalmaStartupRecoveryDescriptor BuildCalmRecoveryDescriptor(
+        InnvtStartupRecoveryReason reason,
+        string technicalDiagnostics,
+        string? archiveRootBase = null)
+    {
+        var archivePreview = Path.Combine(
+            string.IsNullOrWhiteSpace(archiveRootBase) ? "LocalAppData" : Path.GetFileName(Path.TrimEndingDirectorySeparator(archiveRootBase)),
+            "recovery-archives",
+            "palma-recovery-<timestamp>");
+
+        return new PalmaStartupRecoveryDescriptor(
+            Reason: reason,
+            ErrorTitle: CalmRecoveryTitle,
+            ErrorSummary: CalmRecoverySummary,
+            DetailDiagnostics: string.IsNullOrWhiteSpace(technicalDiagnostics)
+                ? $"reason={reason}; appId=com.palma.app"
+                : technicalDiagnostics.Trim(),
+            ArchiveDestinationPreview: archivePreview);
+    }
+
+    /// <summary>
+    /// Safely moves existing local data files into a timestamped <c>recovery-archives</c> folder
+    /// (never deleting user files) and invokes <see cref="IInnvtOnboardingGate.ResetForFreshStart"/>
+    /// so the app immediately enters Wave 33 first-run visual onboarding.
+    /// </summary>
+    public PalmaArchiveResetResult ArchiveLocalDataAndResetForFreshStart(
+        string? currentAppVersion = null,
+        DateTimeOffset? timestampUtc = null)
+    {
+        var stamp = (timestampUtc ?? DateTimeOffset.UtcNow).ToUniversalTime().ToString("yyyyMMdd-HHmmss");
+        var archiveRoot = Path.Combine(_localBackupRoot, "recovery-archives");
+        var archiveDir = Path.Combine(archiveRoot, $"palma-recovery-{stamp}");
+        Directory.CreateDirectory(archiveDir);
+        EnsureTargetIsNotSymlink(archiveRoot);
+        EnsureTargetIsNotSymlink(archiveDir);
+
+        var archivedCount = 0;
+        if (Directory.Exists(_localBackupRoot))
+        {
+            foreach (var entry in Directory.EnumerateFileSystemEntries(_localBackupRoot))
+            {
+                var leaf = Path.GetFileName(entry);
+                if (string.Equals(leaf, "recovery-archives", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                EnsureTargetIsNotSymlink(entry);
+                var dest = Path.Combine(archiveDir, leaf);
+                if (Directory.Exists(entry))
+                {
+                    Directory.Move(entry, dest);
+                    archivedCount++;
+                }
+                else if (File.Exists(entry))
+                {
+                    File.Move(entry, dest, overwrite: true);
+                    archivedCount++;
+                }
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_stateDirectory) && Directory.Exists(_stateDirectory))
+        {
+            var stateArchiveDir = Path.Combine(archiveDir, "state-backup");
+            foreach (var file in Directory.EnumerateFiles(_stateDirectory))
+            {
+                EnsureTargetIsNotSymlink(file);
+                Directory.CreateDirectory(stateArchiveDir);
+                File.Copy(file, Path.Combine(stateArchiveDir, Path.GetFileName(file)), overwrite: true);
+                archivedCount++;
+            }
+        }
+
+        var resetState = _gate.ResetForFreshStart();
+        var nextRoute = EvaluateStartupRoute(currentAppVersion, hasReleaseHighlights: true);
+        return new PalmaArchiveResetResult(archiveDir, archivedCount, resetState, nextRoute);
+    }
 
     public string ResolveBackupDirectory(InnvtBackupProvider provider, string? customFolderPath = null) =>
         _locationResolver.ResolveBackupDirectory(provider, BackupFolderAppName, _localBackupRoot, customFolderPath);
