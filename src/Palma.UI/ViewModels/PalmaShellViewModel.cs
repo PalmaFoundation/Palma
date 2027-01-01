@@ -61,6 +61,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private bool _isWhatsNewVisible;
     [ObservableProperty] private bool _isBackupSettingsSheetOpen;
     [ObservableProperty] private bool _isTermsDialogOpen;
+    [ObservableProperty] private bool _isSettingsFullTermsDocumentVisible;
     [ObservableProperty] private InnvtBackupProvider _selectedBackupProvider = InnvtBackupProvider.LocalOnly;
     [ObservableProperty] private string? _backupCustomPath;
     [ObservableProperty] private InnvtBackupCadence _selectedBackupCadence = InnvtBackupCadence.Daily;
@@ -183,8 +184,10 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
 
     public PalmaOnboardingBackupCoordinator OnboardingCoordinator => _onboardingCoordinator;
     public IReadOnlyList<InnvtOnboardingStoryItem> OnboardingStoryItems => PalmaOnboardingBackupCoordinator.DefaultStoryItems;
+    public IReadOnlyList<InnvtTermsHighlight> OnboardingTermsHighlights => PalmaOnboardingBackupCoordinator.DefaultTermsHighlights;
     public string OnboardingTermsSummary => PalmaOnboardingBackupCoordinator.DefaultTermsSummary;
     public string OnboardingFullAgreementText => PalmaOnboardingBackupCoordinator.DefaultFullAgreementText;
+    public string OnboardingFullTermsUrl => PalmaOnboardingBackupCoordinator.FullTermsUrl;
     public InnvtWhatsNewRelease CurrentWhatsNewRelease => PalmaOnboardingBackupCoordinator.DefaultWhatsNewRelease;
     public string AcceptedTermsVersionDisplay =>
         _onboardingCoordinator.CurrentState.TermsAcceptedVersion ?? PalmaOnboardingBackupCoordinator.CurrentTermsVersion;
@@ -246,7 +249,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
 
     public string ThemeToggleLabel => ActiveTheme == ThemeVariant.Dark ? "Light" : "Dark";
     public string ElderModeLabel => IsElderModeEnabled ? "Elder 1.35x ON" : "Elder 1.35x";
-    public string OfflineVaultBadge => IsOptionalE2eeSyncEnabled ? "E2EE CIRCLE SYNC" : "100% OFFLINE · AES-256";
+    public string OfflineVaultBadge => IsOptionalE2eeSyncEnabled ? "E2EE CIRCLE SYNC" : "LOCAL-FIRST · AES-256";
 
     public void SelectSection(string sectionId)
     {
@@ -574,12 +577,20 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         IsRedactionSheetOpen = false;
         IsBackupSettingsSheetOpen = false;
         IsWhatsNewVisible = false;
+        IsSettingsFullTermsDocumentVisible = false;
         IsTermsDialogOpen = true;
+    }
+
+    [RelayCommand]
+    private void ToggleSettingsFullTermsDocument()
+    {
+        IsSettingsFullTermsDocumentVisible = !IsSettingsFullTermsDocumentVisible;
     }
 
     [RelayCommand]
     private void CloseTermsDialog()
     {
+        IsSettingsFullTermsDocumentVisible = false;
         IsTermsDialogOpen = false;
     }
 

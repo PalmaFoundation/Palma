@@ -4,11 +4,19 @@
   "applicationId": "com.palma.app",
   "snapName": "palma",
   "figmaFileKey": "GALFlbBm5JNJlBMMx0Upny",
-  "frameworkWave": "Wave 36 / 2027-01-01 Zero-Garbage Recovery (Archive & Start Fresh Permanently Removed + DeleteTemporarySnapshotAfterVerifiedSuccess=true) & .NET 10.0.405 Lockstep (Framework 0c70924d)",
-  "frameworkPublicSourceJsonSha256": "d7d7c075873939f8dcb6bb31c3f641dc49f3ac8b0cf9da6373ea6e75def3812c",
-  "frameworkPublicSourceBytes": 176935,
-  "frameworkPublicSourceFileCount": 911,
+  "frameworkWave": "Wave 37 / 2027-01-01 Draggable Overlay Chrome, Google-Style Calm Terms & Privacy Sheet, Honest Local-First + Optional Innvt One Positioning & .NET 10.0.405 Lockstep (Framework 50d0171e + 2f53c487)",
+  "frameworkPublicSourceJsonSha256": "182d5f87571302bc060bff151bfcd5660281f3716d98b53c1e1db70d55eff795",
+  "frameworkPublicSourceBytes": 177121,
+  "frameworkPublicSourceFileCount": 912,
   "frameworkPublicSourceExcludedCount": 22,
+  "wave37DraggableOverlaysAndCalmTerms": {
+    "disclosureThemeLoaded": "avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml",
+    "windowDragStripPart": "PART_WindowDragStrip",
+    "fullTermsSheetPart": "PART_FullTermsSheet",
+    "readFullTermsButtonPart": "PART_ReadFullTermsButton",
+    "canonicalTermsUrl": "https://palma.innvt.in/legal/terms",
+    "honestLocalFirstPositioning": true
+  },
   "wave36ZeroGarbageRecovery": {
     "archiveAndStartFreshRemoved": true,
     "deleteTemporarySnapshotAfterVerifiedSuccess": true,

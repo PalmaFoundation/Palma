@@ -15,7 +15,7 @@
             <Border Grid.Column="2" Background="{DynamicResource PalmaStoryTealBrush}" />
           </Grid>
           <StackPanel Spacing="8" Margin="20,16,20,16">
-            <TextBlock Text="PRIVATE FAMILY COURTYARD · 100% OFFLINE AES-256 VAULT · പാൽമ"
+            <TextBlock Text="FAMILY COURTYARD · LOCAL-FIRST AES-256 ARCHIVE · പാൽമ"
                        FontSize="10.5" FontWeight="SemiBold" TextWrapping="Wrap"
                        Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">

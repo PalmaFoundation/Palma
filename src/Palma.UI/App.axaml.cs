@@ -79,6 +79,10 @@ public sealed class PalmaApp : Application
             });
             app.Styles.Add(new StyleInclude(baseUri)
             {
+                Source = new Uri("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml"),
+            });
+            app.Styles.Add(new StyleInclude(baseUri)
+            {
                 Source = new Uri("avares://Palma.UI/Tokens/PalmaStyles.axaml"),
             });
         }

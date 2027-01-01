@@ -253,15 +253,25 @@
       </fw:InnvtSpatialShell.MainContent>
           </fw:InnvtSpatialShell>
 
-          <!-- Wave 33 Layer 4: Settings Re-Entry Overlay for Backup Destination & CNSA 2.0 INNVTKE1 Backup -->
+          <!-- Wave 33/37 Layer 4: Draggable Settings Re-Entry Overlay for Backup Destination & CNSA 2.0 INNVTKE1 Backup -->
           <Grid x:Name="BackupSettingsOverlay"
                 IsVisible="{Binding IsBackupSettingsSheetOpen}"
                 Background="{DynamicResource InnvtOverlayBrush}"
                 AutomationProperties.Name="Palma Backup Destination Settings Overlay">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <Border x:Name="BackupSettingsDragStrip"
+                    Height="44"
+                    Margin="78,0,0,0"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    ZIndex="1" />
+            <ScrollViewer x:Name="BackupSettingsScroller"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto"
+                          ZIndex="2">
               <Border Classes="palma-popover"
                       MaxWidth="680"
-                      Margin="16"
+                      Margin="16,48,16,20"
                       HorizontalAlignment="Stretch"
                       VerticalAlignment="Center">
                 <StackPanel Spacing="12">
@@ -298,15 +308,25 @@
             </ScrollViewer>
           </Grid>
 
-          <!-- Wave 33 Layer 5: Settings Re-Entry Overlay for Terms & Family Privacy Pledge -->
+          <!-- Wave 33/37 Layer 5: Draggable Settings Re-Entry Overlay for Google-Style Calm Terms & Family Privacy -->
           <Grid x:Name="TermsAgreementOverlay"
                 IsVisible="{Binding IsTermsDialogOpen}"
                 Background="{DynamicResource InnvtOverlayBrush}"
-                AutomationProperties.Name="Palma Terms and Family Privacy Pledge Overlay">
-            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                AutomationProperties.Name="Palma Terms and Family Privacy Policy Overlay">
+            <Border x:Name="TermsOverlayDragStrip"
+                    Height="44"
+                    Margin="78,0,0,0"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Top"
+                    Background="Transparent"
+                    ZIndex="1" />
+            <ScrollViewer x:Name="TermsAgreementScroller"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto"
+                          ZIndex="2">
               <Border Classes="palma-popover"
                       MaxWidth="640"
-                      Margin="16"
+                      Margin="16,48,16,20"
                       HorizontalAlignment="Stretch"
                       VerticalAlignment="Center">
                 <StackPanel Spacing="12">
@@ -315,25 +335,51 @@
                       <TextBlock Text="{Binding AcceptedTermsVersionDisplay, StringFormat='ACCEPTED VERSION · {0}'}"
                                  FontSize="10.5" FontWeight="SemiBold"
                                  Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
-                      <TextBlock Text="Terms of Service &amp; Living-Relative Privacy Pledge"
+                      <TextBlock Text="Terms of Service &amp; Family Privacy Policy"
                                  FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap" />
                     </StackPanel>
                     <Button Grid.Column="1" Classes="subtle icon-only" Content="✕"
                             Command="{Binding CloseTermsDialogCommand}"
-                            AutomationProperties.Name="Close Terms and Privacy Pledge"
+                            AutomationProperties.Name="Close Terms and Privacy Policy"
                             MinWidth="28" MinHeight="28" />
                   </Grid>
 
                   <fw:InnvtExpandableAgreementCard x:Name="SettingsAgreementCard"
                                                    SummaryText="{Binding OnboardingTermsSummary}"
+                                                   TermsHighlights="{Binding OnboardingTermsHighlights}"
                                                    FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                                   FullTermsBody="{Binding OnboardingFullAgreementText}"
+                                                   FullTermsUrl="{Binding OnboardingFullTermsUrl}"
+                                                   ReadFullTermsCommand="{Binding ToggleSettingsFullTermsDocumentCommand}"
                                                    IsExpanded="True" />
 
-                  <Button Classes="primary"
-                          Content="Done"
-                          HorizontalAlignment="Right"
-                          Command="{Binding CloseTermsDialogCommand}"
-                          AutomationProperties.Name="Dismiss Terms and Privacy Pledge" />
+                  <Border x:Name="SettingsFullTermsDocumentPanel"
+                          Classes="palma-card-compact"
+                          IsVisible="{Binding IsSettingsFullTermsDocumentVisible}">
+                    <StackPanel Spacing="8">
+                      <TextBlock Text="FULL LEGAL DOCUMENT · PALMA.INNVT.IN/LEGAL/TERMS"
+                                 FontSize="10" FontWeight="Bold"
+                                 Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
+                      <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding OnboardingFullAgreementText}"
+                                   FontSize="12" LineHeight="19" TextWrapping="Wrap" />
+                      </ScrollViewer>
+                    </StackPanel>
+                  </Border>
+
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Button x:Name="OpenLegalUrlButton"
+                            Classes="subtle"
+                            Content="Open palma.innvt.in/legal/terms"
+                            HorizontalAlignment="Left"
+                            AutomationProperties.Name="Open Palma Terms and Privacy in browser" />
+                    <Button Grid.Column="1"
+                            Classes="primary"
+                            Content="Done"
+                            HorizontalAlignment="Right"
+                            Command="{Binding CloseTermsDialogCommand}"
+                            AutomationProperties.Name="Dismiss Terms and Privacy Policy" />
+                  </Grid>
                 </StackPanel>
               </Border>
             </ScrollViewer>
@@ -342,14 +388,17 @@
       </fwonb:InnvtStartupGateOverlayHost.WorkspaceContent>
 
       <fwonb:InnvtStartupGateOverlayHost.OnboardingContent>
-        <!-- Wave 33/34 Persistent Zero-Flash First-Run Onboarding Host (NEVER auto-dismisses!) -->
+        <!-- Wave 33/37 Persistent Draggable First-Run Onboarding Host with Google-Style Calm Terms Sheet -->
         <fw:InnvtOnboardingFlowHost x:Name="OnboardingFlowHost"
                                     AppDisplayName="Palma"
                                     Headline="Connecting Generations. Uniting Families."
-                                    Subtitle="Local-first family trees, elders’ voices, and reunions — encrypted on your device."
+                                    Subtitle="Preserve multi-generational family trees, elders’ voices, and heirlooms — local-first and encrypted on your device, with optional cloud sync only if you choose it."
                                     StoryItems="{Binding OnboardingStoryItems}"
                                     TermsSummary="{Binding OnboardingTermsSummary}"
+                                    TermsHighlights="{Binding OnboardingTermsHighlights}"
                                     FullAgreementText="{Binding OnboardingFullAgreementText}"
+                                    FullTermsBody="{Binding OnboardingFullAgreementText}"
+                                    FullTermsUrl="{Binding OnboardingFullTermsUrl}"
                                     DetectedLocations="{Binding DetectedBackupLocations}"
                                     SelectedBackupProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
                                     BackupCustomPath="{Binding BackupCustomPath, Mode=TwoWay}"

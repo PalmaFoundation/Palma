@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -14,6 +15,8 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Controls.Onboarding;
+using Innvt.Framework.Avalonia.Presentation;
+using Palma.Infrastructure.Storage;
 using Palma.UI.Controls;
 using Palma.UI.ViewModels;
 
@@ -61,6 +64,18 @@ public partial class MainShellView : UserControl
         };
         OnboardingFlowHost.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
         SettingsBackupPreferenceStep.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
+        OpenLegalUrlButton.Click += (_, _) => _ = LaunchLegalUrlAsync();
+
+        // Wave 37 Draggable Overlay Chrome for Settings re-entry overlays (44px top drag strip + empty backdrop drag)
+        var leftInset = OperatingSystem.IsMacOS() ? InnvtWindowChrome.MacOsTrafficLightLeftInset : 0d;
+        BackupSettingsDragStrip.Margin = new Thickness(leftInset, 0d, 0d, 0d);
+        TermsOverlayDragStrip.Margin = new Thickness(leftInset, 0d, 0d, 0d);
+        AttachWindowMoveDrag(BackupSettingsDragStrip, ignoreInteractiveChildren: false);
+        AttachWindowMoveDrag(TermsOverlayDragStrip, ignoreInteractiveChildren: false);
+        AttachWindowMoveDrag(BackupSettingsOverlay, ignoreInteractiveChildren: true);
+        AttachWindowMoveDrag(BackupSettingsScroller, ignoreInteractiveChildren: true);
+        AttachWindowMoveDrag(TermsAgreementOverlay, ignoreInteractiveChildren: true);
+        AttachWindowMoveDrag(TermsAgreementScroller, ignoreInteractiveChildren: true);
 
         SpatialShell.AttachedToVisualTree += (_, _) => AttachPalmaBrandMark();
         SpatialShell.NavItemSelected += (_, args) =>
@@ -290,5 +305,50 @@ public partial class MainShellView : UserControl
         {
             vm.BackupCustomPath = localPath;
         }
+    }
+
+    private async Task LaunchLegalUrlAsync()
+    {
+        if (Uri.TryCreate(PalmaOnboardingBackupCoordinator.FullTermsUrl, UriKind.Absolute, out var uri)
+            && TopLevel.GetTopLevel(this) is { } topLevel)
+        {
+            try
+            {
+                await topLevel.Launcher.LaunchUriAsync(uri);
+            }
+            catch
+            {
+                // Host OS launcher failure never throws out of legal sheet UI.
+            }
+        }
+    }
+
+    private static void AttachWindowMoveDrag(Control surface, bool ignoreInteractiveChildren)
+    {
+        surface.PointerPressed += (_, e) =>
+        {
+            var props = e.GetCurrentPoint(surface).Properties;
+            if (!props.IsLeftButtonPressed)
+                return;
+
+            if (ignoreInteractiveChildren && IsFromInteractiveDescendant(e.Source as Visual))
+                return;
+
+            if (TopLevel.GetTopLevel(surface) is Window window)
+            {
+                e.Handled = true;
+                window.BeginMoveDrag(e);
+            }
+        };
+    }
+
+    private static bool IsFromInteractiveDescendant(Visual? source)
+    {
+        for (var current = source; current is not null; current = current.GetVisualParent())
+        {
+            if (current is Button or ToggleButton or TextBox or ScrollBar or Thumb or CheckBox or RadioButton or ComboBox)
+                return true;
+        }
+        return false;
     }
 }

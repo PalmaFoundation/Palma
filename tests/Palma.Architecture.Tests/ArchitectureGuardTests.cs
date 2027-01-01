@@ -495,4 +495,56 @@ public sealed class ArchitectureGuardTests
         Assert.DoesNotContain("sqlcipher", wave35Copy, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("vault", wave35Copy, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public void Wave37_Draggable_Overlay_Chrome_Calm_Terms_And_Honest_LocalFirst_Copy_Are_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var appAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "App.axaml"));
+        var appAxamlCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "App.axaml.cs"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml"));
+        var mainShellCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml.cs"));
+
+        // 1. Calm disclosure theme loaded in BOTH XAML and ApplySharedTheme
+        Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml", appAxaml, StringComparison.Ordinal);
+        Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml", appAxamlCs, StringComparison.Ordinal);
+
+        // 2. Google-style TermsHighlights, FullTermsBody, FullTermsUrl & Settings overlay drag strips wired
+        Assert.Contains("TermsHighlights=\"{Binding OnboardingTermsHighlights}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("FullTermsBody=\"{Binding OnboardingFullAgreementText}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("FullTermsUrl=\"{Binding OnboardingFullTermsUrl}\"", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("BackupSettingsDragStrip", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("TermsOverlayDragStrip", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("window.BeginMoveDrag", mainShellCs, StringComparison.Ordinal);
+
+        // 3. Canonical Palma legal URL & structured highlights
+        Assert.Equal("https://palma.innvt.in/legal/terms", Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.FullTermsUrl);
+        Assert.Equal(4, Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.DefaultTermsHighlights.Count);
+
+        // 4. Zero placeholder template or contradictory "Private & Offline" / "OFFLINE READY · 0 CLOUD" copy in src/
+        var forbiddenWave37Copy = new[]
+        {
+            "Pre-Release Template",
+            "Private & Offline",
+            "OFFLINE READY · 0 CLOUD",
+        };
+        var copyViolations = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(appRoot, "src"), "*.*", SearchOption.AllDirectories))
+        {
+            var ext = Path.GetExtension(file);
+            if (ext is ".cs" or ".axaml")
+            {
+                var content = File.ReadAllText(file);
+                foreach (var bad in forbiddenWave37Copy)
+                {
+                    if (content.Contains(bad, StringComparison.OrdinalIgnoreCase))
+                    {
+                        copyViolations.Add($"{Path.GetRelativePath(appRoot, file)} contains forbidden Wave 37 copy '{bad}'");
+                    }
+                }
+            }
+        }
+
+        Assert.Empty(copyViolations);
+    }
 }

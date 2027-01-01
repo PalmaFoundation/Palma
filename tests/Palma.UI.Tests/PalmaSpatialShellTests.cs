@@ -143,7 +143,7 @@ public sealed class PalmaSpatialShellTests
         InnvtApplicationConfigurator.VerifyConfigured(app);
         Assert.Equal("Palma", app.Name);
         Assert.Equal(3, app.Resources.MergedDictionaries.Count);
-        Assert.Equal(4, app.Styles.Count);
+        Assert.Equal(5, app.Styles.Count);
 
         var vm = new PalmaShellViewModel();
         Assert.False(vm.ReserveMacOsTrafficLightInset); // false in mobile/headless preview
@@ -476,6 +476,103 @@ public sealed class PalmaSpatialShellTests
                 Assert.Equal(2560, downgradeBmp.Width);
                 AssertNonBlankVisual(downgradeBmp, "Wave 35 Desktop Dark Downgrade Protection Recovery");
             }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Wave37_Draggable_Overlay_Chrome_Calm_Terms_Highlights_And_Full_Legal_Sheet_Render_And_Work()
+    {
+        HeadlessAvaloniaHarness.EnsureInitialized();
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-ui-wave37-terms-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var vaultRoot = Path.Combine(tempRoot, "vault");
+        var outDir = ResolveArtifactsParityDir();
+
+        try
+        {
+            var coordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(stateDir, vaultRoot);
+            var vm = new PalmaShellViewModel(coordinator, evaluateStartupGate: true);
+            Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
+            Assert.Equal(4, vm.OnboardingTermsHighlights.Count);
+            Assert.Equal("https://palma.innvt.in/legal/terms", vm.OnboardingFullTermsUrl);
+            Assert.DoesNotContain("Pre-Release Template", vm.OnboardingFullAgreementText, StringComparison.OrdinalIgnoreCase);
+
+            var view = new MainShellView { DataContext = vm };
+
+            // 1. Verify 44px PART_WindowDragStrip exists inside Onboarding, Recovery, and What's New overlays
+            foreach (var host in new Control[] { view.OnboardingHost, view.RecoveryHost, view.WhatsNewOverlay })
+            {
+                var dragStrip = host.GetLogicalDescendants()
+                    .OfType<Border>()
+                    .FirstOrDefault(b => string.Equals(b.Name, "PART_WindowDragStrip", StringComparison.Ordinal));
+                Assert.NotNull(dragStrip);
+                Assert.Equal(44d, dragStrip!.Height);
+            }
+
+            // 2. Expand Google-style Calm Terms card and verify 4 structured highlight rows + Read Full Terms trigger
+            var agreementCard = view.OnboardingHost.GetLogicalDescendants()
+                .OfType<InnvtExpandableAgreementCard>()
+                .FirstOrDefault();
+            Assert.NotNull(agreementCard);
+            Assert.False(agreementCard!.IsExpanded);
+            agreementCard.IsExpanded = true;
+
+            var highlightRows = agreementCard.GetLogicalDescendants()
+                .OfType<Grid>()
+                .Where(g => g.Name is not null && g.Name.StartsWith("PART_TermsHighlight_", StringComparison.Ordinal))
+                .ToArray();
+            Assert.Equal(4, highlightRows.Length);
+
+            var readFullTermsBtn = agreementCard.GetLogicalDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(b => string.Equals(b.Name, "PART_ReadFullTermsButton", StringComparison.Ordinal));
+            Assert.NotNull(readFullTermsBtn);
+
+            using (var expandedBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "15-wave37-onboarding-calm-terms-expanded-dark-2x.png")))
+            {
+                Assert.Equal(2560, expandedBmp.Width);
+                AssertNonBlankVisual(expandedBmp, "Wave 37 Desktop Dark Onboarding Calm Terms Expanded");
+            }
+
+            // 3. Open frosted scrollable full legal document modal (PART_FullTermsSheet)
+            view.OnboardingHost.IsFullTermsOpen = true;
+            var fullSheet = view.OnboardingHost.GetLogicalDescendants()
+                .OfType<GlassSurface>()
+                .FirstOrDefault(s => string.Equals(s.Name, "PART_FullTermsSheet", StringComparison.Ordinal));
+            Assert.NotNull(fullSheet);
+
+            var openUrlBtn = view.OnboardingHost.GetLogicalDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(b => string.Equals(b.Name, "PART_OpenFullTermsUrlButton", StringComparison.Ordinal));
+            Assert.NotNull(openUrlBtn);
+            Assert.True(openUrlBtn!.IsVisible);
+
+            using (var fullSheetBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "16-wave37-onboarding-full-terms-sheet-dark-2x.png")))
+            {
+                Assert.Equal(2560, fullSheetBmp.Width);
+                AssertNonBlankVisual(fullSheetBmp, "Wave 37 Desktop Dark Full Legal Terms Sheet");
+            }
+
+            view.OnboardingHost.IsFullTermsOpen = false;
+            Assert.False(view.OnboardingHost.IsFullTermsOpen);
+
+            // 4. Settings Terms overlay full legal document toggle works cleanly
+            vm.OpenTermsDialogCommand.Execute(null);
+            Assert.True(vm.IsTermsDialogOpen);
+            Assert.False(vm.IsSettingsFullTermsDocumentVisible);
+            vm.ToggleSettingsFullTermsDocumentCommand.Execute(null);
+            Assert.True(vm.IsSettingsFullTermsDocumentVisible);
+            vm.CloseTermsDialogCommand.Execute(null);
+            Assert.False(vm.IsTermsDialogOpen);
+            Assert.False(vm.IsSettingsFullTermsDocumentVisible);
         }
         finally
         {

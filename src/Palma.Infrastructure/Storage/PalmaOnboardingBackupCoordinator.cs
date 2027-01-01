@@ -132,36 +132,59 @@ public sealed class PalmaOnboardingBackupCoordinator
         keychainService: "com.palma.app",
         version: new AppSemanticVersion(0, 1, 0));
 
+    public const string FullTermsUrl = "https://palma.innvt.in/legal/terms";
+
     public const string DefaultTermsSummary =
-        "Your family tree, elders’ voices, and encryption keys stay private on your device. Expand to read Terms & Family Privacy Pledge.";
+        "Local-first and encrypted on your device by default. Review Palma Terms & Family Privacy.";
+
+    public static readonly IReadOnlyList<InnvtTermsHighlight> DefaultTermsHighlights = Array.AsReadOnly(new[]
+    {
+        new InnvtTermsHighlight(
+            "lock-filled",
+            "Encrypted on your device by default",
+            "Your family tree, elders' voices, heirloom records, and SQLCipher keys stay local-first and encrypted on your device."),
+        new InnvtTermsHighlight(
+            "devices",
+            "Optional Innvt One sync — your choice",
+            "Start locally with zero account required; optional Innvt One encrypted cloud sync activates only if you turn it on later."),
+        new InnvtTermsHighlight(
+            "verified-user-filled",
+            "Living-relative & minor consent enforced",
+            "Living minors stay guardian-locked, camera GPS metadata is stripped on share, and unconsented living relatives are masked on export."),
+        new InnvtTermsHighlight(
+            "save",
+            "Quantum-resistant backups you control",
+            "Export GEDCOM 7.0 anytime or save CNSA 2.0 encrypted backups to This Device, iCloud Drive, Google Drive, OneDrive, or any folder."),
+    });
 
     public const string DefaultFullAgreementText =
-        "Palma Terms of Service, User Agreement & Living-Relative Privacy Pledge (v2026.1)\n\n" +
-        "1. Local-First Ownership (Zero Cloud Account): Your multi-generational family tree, heirloom photos, oral history recordings, and SQLCipher AES-256 keys stay strictly on devices you control.\n" +
+        "Palma Terms of Service, User Agreement & Family Privacy Policy (v2026.1)\n" +
+        "Canonical reference: https://palma.innvt.in/legal/terms\n\n" +
+        "1. Local-First Ownership by Default (Zero Account Required): Your multi-generational family tree, heirloom photos, oral history recordings, and SQLCipher AES-256 keys stay encrypted on devices you control by default.\n" +
         "2. Living-Relative Consent & Minor Protection (MemKernel Ring [U]): Living minors remain guardian-locked inside Close Household circles, camera EXIF GPS metadata is stripped before sharing, and unconsented or revoked living relatives are masked automatically on exports.\n" +
-        "3. Provenance Separation (U > T > A): Verified civil and vital records [T] are isolated from anecdotal oral stories [A] so family folklore never overwrites documented genealogy.\n" +
-        "4. User-Controlled Quantum-Resistant Backups: Backups to This Device, iCloud Drive, Google Drive, OneDrive, or a Custom Folder are sealed locally with NSA CNSA 2.0 INNVTKE1 (ML-KEM-1024 + HKDF-SHA-512 + AES-256-GCM) and signed with FIPS 204 ML-DSA-87 (context palma-backup-v1).\n" +
-        "5. Future Optional Innvt One Cloud Sync: Innvt One Cloud Sync is Coming Soon as a future optional paid subscription delivered exclusively through Innvt Framework — free local and personal cloud-folder backups remain available forever.";
+        "3. Provenance Separation (U > T > A): Verified civil and vital records [T] are isolated from anecdotal oral stories [A] so family folklore enriches heritage without overwriting documented genealogy.\n" +
+        "4. User-Controlled Quantum-Resistant Backups: Backups to This Device, iCloud Drive, Google Drive, OneDrive, or any Custom Folder are sealed locally with NSA CNSA 2.0 INNVTKE1 (ML-KEM-1024 + HKDF-SHA-512 + AES-256-GCM) and signed with FIPS 204 ML-DSA-87 (context palma-backup-v1). Export portable GEDCOM 7.0 anytime.\n" +
+        "5. Optional Future Innvt One Cloud Sync: Optional Innvt One encrypted cloud sync and family-circle collaboration will be offered as a separate opt-in subscription delivered exclusively through Innvt Framework — free local-first usage and personal cloud-folder backups remain available forever with zero ads or hidden tracking.";
 
     public static readonly IReadOnlyList<InnvtOnboardingStoryItem> DefaultStoryItems = Array.AsReadOnly(new[]
     {
         new InnvtOnboardingStoryItem(
             "connected-nodes",
             "Living Family Trees",
-            "Map dual lineages & kinship across 22 Indian languages + English offline."),
+            "Map dual lineages, ancestral houses, and regional kinship titles across 22 Indian languages + English."),
         new InnvtOnboardingStoryItem(
             "book",
-            "Oral Histories & Roots",
-            "Preserve elders’ voices locally with MemKernel U > T > A privacy rings."),
+            "Oral Histories & Heirlooms",
+            "Preserve elders' voices, heirloom recipes, and verified vital records locally with MemKernel U > T > A trust rings."),
         new InnvtOnboardingStoryItem(
             "calendar",
-            "Gatherings & Keepsakes",
-            "Plan reunions and milestones with living-relative consent enforced."),
+            "Gatherings & Living Privacy",
+            "Plan reunions and milestones with living-minor protection, EXIF GPS stripping, and optional sync only when you choose it."),
     });
 
     public static readonly InnvtWhatsNewRelease DefaultWhatsNewRelease = new(
         appVersion: CurrentAppVersion,
-        headline: "Heritage Glassmorphism, quantum-resistant family backups, and calm setup — 100% offline.",
+        headline: "Preserve multi-generational family trees, elders' voices, and heirlooms — local-first by default with encrypted backups you control.",
         highlights:
         [
             new InnvtWhatsNewHighlight(
@@ -171,17 +194,17 @@ public sealed class PalmaOnboardingBackupCoordinator
             new InnvtWhatsNewHighlight(
                 "storage",
                 "WhatsApp-Style Backup Choice",
-                "Save encrypted backups to This Device, iCloud Drive, Google Drive, OneDrive, or any folder — change anytime in Settings."),
+                "Save encrypted backups to This Device, iCloud Drive, Google Drive, OneDrive, or any folder — plus optional Innvt One sync later."),
             new InnvtWhatsNewHighlight(
                 "sparkles",
                 "Heritage Glass & 22 Languages",
                 "Nilavilakku Maroon Glassmorphism, Elder 1.35x Large Type, and live RTL Urdu kinship & keepsakes."),
         ],
         technicalReleaseNotes:
-            "Wave 33 · Shared InnvtOnboardingFlowHost, InnvtBackupPreferenceStep & InnvtWhatsNewDialog · " +
-            "Zero-flash 3-state startup gate (FirstTimeOnboarding → WhatsNewUpdate → WorkspaceReady) · " +
+            "Wave 37 · Draggable Overlay Chrome, Google-style Calm Terms & Privacy Sheet & Zero-Garbage Recovery · " +
+            "Zero-flash startup gate (StartupRecovery → FirstTimeOnboarding → WhatsNewUpdate → WorkspaceReady) · " +
             "NSA CNSA 2.0 INNVTKE1 (ML-KEM-1024 + HKDF-SHA-512 + AES-256-GCM) + FIPS 204 ML-DSA-87 (palma-backup-v1) · " +
-            "SQLCipher 4.19.0 AES-256 · MemKernel U > T > A · 0 telemetry.");
+            "SQLCipher 4.19.0 AES-256 with automatic zero-loss migrations · MemKernel U > T > A · 0 telemetry.");
 
     private readonly IInnvtOnboardingStateStore _store;
     private readonly IInnvtOnboardingGate _gate;

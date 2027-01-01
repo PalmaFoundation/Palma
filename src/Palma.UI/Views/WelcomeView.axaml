@@ -8,13 +8,13 @@
       <StackPanel Spacing="14">
         <Grid ColumnDefinitions="*,Auto">
           <StackPanel Spacing="4">
-            <TextBlock Text="WELCOME TO PALMA · 100% LOCAL-FIRST AES-256 FAMILY VAULT"
+            <TextBlock Text="WELCOME TO PALMA · LOCAL-FIRST AES-256 FAMILY ARCHIVE"
                        FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource InnvtBrandSecondaryBrush}" />
             <TextBlock Text="Choose Your Family Language, Kinship Pack &amp; Elder Comfort Mode"
                        FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
           </StackPanel>
           <Border Grid.Column="1" Classes="palma-chip-verified" VerticalAlignment="Center">
-            <TextBlock Text="OFFLINE READY · 0 CLOUD" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaVerifiedBrush}" />
+            <TextBlock Text="LOCAL-FIRST · AES-256" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource PalmaVerifiedBrush}" />
           </Border>
         </Grid>
 
