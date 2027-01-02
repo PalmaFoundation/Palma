@@ -253,31 +253,24 @@
       </fw:InnvtSpatialShell.MainContent>
           </fw:InnvtSpatialShell>
 
-          <!-- Wave 33/37 Layer 4: Draggable Settings Re-Entry Overlay for Backup Destination & CNSA 2.0 INNVTKE1 Backup -->
+          <!-- Wave 38/38.1 Layer 4: Draggable Settings Overlay for Live Encrypted Backup Destination Switching & Migration -->
           <Grid x:Name="BackupSettingsOverlay"
                 IsVisible="{Binding IsBackupSettingsSheetOpen}"
                 Background="{DynamicResource InnvtOverlayBrush}"
                 AutomationProperties.Name="Palma Backup Destination Settings Overlay">
-            <Border x:Name="BackupSettingsDragStrip"
-                    Height="44"
-                    Margin="78,0,0,0"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Top"
-                    Background="Transparent"
-                    ZIndex="1" />
             <ScrollViewer x:Name="BackupSettingsScroller"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"
                           ZIndex="2">
               <Border Classes="palma-popover"
-                      MaxWidth="680"
+                      MaxWidth="720"
                       Margin="16,48,16,20"
                       HorizontalAlignment="Stretch"
                       VerticalAlignment="Center">
                 <StackPanel Spacing="12">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <StackPanel Spacing="2">
-                      <TextBlock Text="NSA CNSA 2.0 INNVTKE1 · ML-KEM-1024 + ML-DSA-87"
+                      <TextBlock Text="ENCRYPTED BACKUPS · SAFE DESTINATION MIGRATION &amp; CNSA 2.0"
                                  FontSize="10.5" FontWeight="SemiBold"
                                  Foreground="{DynamicResource PalmaAccentCardTextBrush}" />
                       <TextBlock Text="Encrypted Family Vault Backup Destination"
@@ -289,37 +282,30 @@
                             MinWidth="28" MinHeight="28" />
                   </Grid>
 
-                  <fw:InnvtBackupPreferenceStep x:Name="SettingsBackupPreferenceStep"
-                                                DetectedLocations="{Binding DetectedBackupLocations}"
-                                                SelectedProvider="{Binding SelectedBackupProvider, Mode=TwoWay}"
-                                                CustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
-                                                SelectedCadence="{Binding SelectedBackupCadence, Mode=TwoWay}"
-                                                ShowBackButton="False"
-                                                ContinueButtonText="Save Backup Preference"
-                                                SetupLaterButtonText="Use This Device Only"
-                                                ContinueCommand="{Binding SaveBackupPreferenceCommand}"
-                                                SetupLaterCommand="{Binding ResetBackupToLocalOnlyCommand}" />
-
-                  <Border Classes="palma-card-compact">
-                    <TextBlock Text="{Binding BackupOperationStatus}" FontSize="12" TextWrapping="Wrap" />
-                  </Border>
+                  <fw:InnvtBackupDestinationSettingsView x:Name="SettingsBackupDestinationView"
+                                                            ActiveProvider="{Binding SelectedBackupProvider}"
+                                                            ActiveDirectoryPath="{Binding ActiveBackupDirectoryPath}"
+                                                            ActiveCadence="{Binding SelectedBackupCadence}"
+                                                            LastBackupUtc="{Binding LastBackupUtc}"
+                                                            LastBackupSizeBytes="{Binding LastBackupSizeBytes}"
+                                                            DetectedLocations="{Binding DetectedBackupLocations}"
+                                                            IsDestinationPickerOpen="{Binding IsBackupDestinationPickerOpen, Mode=TwoWay}"
+                                                            PendingProvider="{Binding PendingBackupProvider, Mode=TwoWay}"
+                                                            PendingCustomFolderPath="{Binding BackupCustomPath, Mode=TwoWay}"
+                                                            PendingCadence="{Binding PendingBackupCadence, Mode=TwoWay}"
+                                                            OldDisposition="{Binding BackupOldDisposition, Mode=TwoWay}"
+                                                            StatusResult="{Binding LastBackupMigrationResult, Mode=TwoWay}"
+                                                            IsSolid="{Binding IsSolidGlass}" />
                 </StackPanel>
               </Border>
             </ScrollViewer>
           </Grid>
 
-          <!-- Wave 33/37 Layer 5: Draggable Settings Re-Entry Overlay for Google-Style Calm Terms & Family Privacy -->
+          <!-- Wave 37/38.1 Layer 5: Draggable Settings Re-Entry Overlay for Google-Style Calm Terms & Family Privacy -->
           <Grid x:Name="TermsAgreementOverlay"
                 IsVisible="{Binding IsTermsDialogOpen}"
                 Background="{DynamicResource InnvtOverlayBrush}"
                 AutomationProperties.Name="Palma Terms and Family Privacy Policy Overlay">
-            <Border x:Name="TermsOverlayDragStrip"
-                    Height="44"
-                    Margin="78,0,0,0"
-                    HorizontalAlignment="Stretch"
-                    VerticalAlignment="Top"
-                    Background="Transparent"
-                    ZIndex="1" />
             <ScrollViewer x:Name="TermsAgreementScroller"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalScrollBarVisibility="Auto"

@@ -346,10 +346,10 @@ public sealed class ArchitectureGuardTests
         var desktopProgram = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "Program.cs"));
         var agentsMd = File.ReadAllText(Path.Combine(repoRoot, "AGENTS.md"));
 
-        // Adopt Framework Wave 33 shared onboarding, backup choice, expandable terms, and What's New controls
+        // Adopt Framework Wave 33/38 shared onboarding, live backup destination settings, expandable terms, and What's New controls
         Assert.Contains("<fw:InnvtOnboardingFlowHost", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtWhatsNewDialog", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("<fw:InnvtBackupPreferenceStep", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("<fw:InnvtBackupDestinationSettingsView", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("<fw:InnvtExpandableAgreementCard", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("ActiveStage=\"{Binding ActiveStartupStage}\"", mainShellAxaml, StringComparison.Ordinal);
 
@@ -509,13 +509,12 @@ public sealed class ArchitectureGuardTests
         Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml", appAxaml, StringComparison.Ordinal);
         Assert.Contains("avares://Innvt.Framework.Avalonia/Themes/DisclosureAndNotice.axaml", appAxamlCs, StringComparison.Ordinal);
 
-        // 2. Google-style TermsHighlights, FullTermsBody, FullTermsUrl & Settings overlay drag strips wired
+        // 2. Google-style TermsHighlights, FullTermsBody, FullTermsUrl & Wave 38.1 shared InnvtOverlayDragHelper wired
         Assert.Contains("TermsHighlights=\"{Binding OnboardingTermsHighlights}\"", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("FullTermsBody=\"{Binding OnboardingFullAgreementText}\"", mainShellAxaml, StringComparison.Ordinal);
         Assert.Contains("FullTermsUrl=\"{Binding OnboardingFullTermsUrl}\"", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("BackupSettingsDragStrip", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("TermsOverlayDragStrip", mainShellAxaml, StringComparison.Ordinal);
-        Assert.Contains("window.BeginMoveDrag", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOverlayDragHelper.CreateWindowDragStrip", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOverlayDragHelper.AttachBackdropWindowDrag", mainShellCs, StringComparison.Ordinal);
 
         // 3. Canonical Palma legal URL & structured highlights
         Assert.Equal("https://palma.innvt.in/legal/terms", Palma.Infrastructure.Storage.PalmaOnboardingBackupCoordinator.FullTermsUrl);
@@ -546,5 +545,44 @@ public sealed class ArchitectureGuardTests
         }
 
         Assert.Empty(copyViolations);
+    }
+
+    [Fact]
+    public void Wave38_And_Wave38_1_LiveBackupMigration_WindowTiling_And_PublicDragHelper_Are_Enforced()
+    {
+        var appRoot = ResolveAppRoot();
+        var mainWindowAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "MainWindow.axaml"));
+        var mainWindowCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Desktop", "MainWindow.axaml.cs"));
+        var mainShellAxaml = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml"));
+        var mainShellCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "Views", "MainShellView.axaml.cs"));
+        var viewModelCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.UI", "ViewModels", "PalmaShellViewModel.cs"));
+        var adapterCs = File.ReadAllText(Path.Combine(appRoot, "src", "Palma.Infrastructure", "Storage", "PalmaBackupSnapshotTransferAdapter.cs"));
+        var pinJson = File.ReadAllText(Path.Combine(appRoot, "eng", "FrameworkPin.json"));
+
+        // Wave 38.1: Tiling-safe desktop window defaults (MinWidth <= 480, MinHeight <= 480) via shared InnvtWindowChrome
+        Assert.Contains("MinWidth=\"480\"", mainWindowAxaml, StringComparison.Ordinal);
+        Assert.Contains("MinHeight=\"480\"", mainWindowAxaml, StringComparison.Ordinal);
+        Assert.Contains("InnvtWindowChrome.ApplyDesktopWindowDefaults", mainWindowCs, StringComparison.Ordinal);
+
+        // Wave 38.1: Shared public InnvtOverlayDragHelper adopted; zero duplicate private drag helpers in MainShellView
+        Assert.Contains("InnvtOverlayDragHelper.CreateWindowDragStrip", mainShellCs, StringComparison.Ordinal);
+        Assert.Contains("InnvtOverlayDragHelper.AttachBackdropWindowDrag", mainShellCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("AttachWindowMoveDrag", mainShellCs, StringComparison.Ordinal);
+        Assert.DoesNotContain("private static bool IsFromInteractiveDescendant", mainShellCs, StringComparison.Ordinal);
+
+        // Wave 38 Pillar B: Live Settings backup destination switching + SQLCipher DELETE normalization + crash recovery
+        Assert.Contains("<fw:InnvtBackupDestinationSettingsView", mainShellAxaml, StringComparison.Ordinal);
+        Assert.Contains("IBackupSnapshotTransferAdapter", adapterCs, StringComparison.Ordinal);
+        Assert.Contains("IInnvtContractBackupSnapshotTransferAdapter", adapterCs, StringComparison.Ordinal);
+        Assert.Contains("PRAGMA journal_mode = DELETE;", adapterCs, StringComparison.Ordinal);
+        Assert.Contains("PRAGMA integrity_check(1);", adapterCs, StringComparison.Ordinal);
+        Assert.Contains("RecoverInterruptedBackupMigrationAsync", viewModelCs, StringComparison.Ordinal);
+
+        // Framework Wave 38 + 38.1 pin lockstep metadata
+        using var pinDoc = JsonDocument.Parse(pinJson);
+        Assert.Equal("59d52adb616d3544bdea894c5c1a2620cb8e591f0023890d19fe2a4d0b71ca13", pinDoc.RootElement.GetProperty("frameworkPublicSourceJsonSha256").GetString());
+        Assert.Equal(178695, pinDoc.RootElement.GetProperty("frameworkPublicSourceBytes").GetInt32());
+        Assert.Equal(920, pinDoc.RootElement.GetProperty("frameworkPublicSourceFileCount").GetInt32());
+        Assert.Equal(22, pinDoc.RootElement.GetProperty("frameworkPublicSourceExcludedCount").GetInt32());
     }
 }

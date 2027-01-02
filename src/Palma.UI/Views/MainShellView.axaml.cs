@@ -4,7 +4,6 @@
 using System.ComponentModel;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -13,9 +12,11 @@ using Avalonia.LogicalTree;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Avalonia.Presentation;
+using Innvt.Framework.Core.Onboarding;
 using Palma.Infrastructure.Storage;
 using Palma.UI.Controls;
 using Palma.UI.ViewModels;
@@ -26,6 +27,9 @@ public partial class MainShellView : UserControl
 {
     private bool _brandMarkMounted;
     private PalmaShellViewModel? _observedViewModel;
+    private InnvtBackupDestinationMigrationCoordinator? _activeMigrationCoordinator;
+    private readonly Border _backupSettingsDragStrip;
+    private readonly Border _termsOverlayDragStrip;
 
     public MainShellView()
     {
@@ -63,19 +67,43 @@ public partial class MainShellView : UserControl
             VerticalAlignment = VerticalAlignment.Center,
         };
         OnboardingFlowHost.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
-        SettingsBackupPreferenceStep.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
+        SettingsBackupDestinationView.BrowseFolderRequested += (_, _) => _ = BrowseBackupFolderAsync();
+        SettingsBackupDestinationView.BackupNowRequested += (_, _) => _ = RunImmediateBackupFromSettingsAsync();
+        SettingsBackupDestinationView.DestinationChangeRequested += (_, args) => _ = RunBackupDestinationMigrationAsync(args);
+        SettingsBackupDestinationView.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == InnvtBackupDestinationSettingsView.StatusResultProperty
+                && args.NewValue is InnvtBackupMigrationResult result
+                && DataContext is PalmaShellViewModel vm)
+            {
+                if (!ReferenceEquals(vm.LastBackupMigrationResult, result))
+                {
+                    vm.ApplyBackupMigrationResult(result);
+                }
+
+                if (result.Status != InnvtBackupMigrationStatus.TargetBackupConflict)
+                {
+                    DisposeActiveMigrationCoordinator();
+                }
+            }
+        };
         OpenLegalUrlButton.Click += (_, _) => _ = LaunchLegalUrlAsync();
 
-        // Wave 37 Draggable Overlay Chrome for Settings re-entry overlays (44px top drag strip + empty backdrop drag)
-        var leftInset = OperatingSystem.IsMacOS() ? InnvtWindowChrome.MacOsTrafficLightLeftInset : 0d;
-        BackupSettingsDragStrip.Margin = new Thickness(leftInset, 0d, 0d, 0d);
-        TermsOverlayDragStrip.Margin = new Thickness(leftInset, 0d, 0d, 0d);
-        AttachWindowMoveDrag(BackupSettingsDragStrip, ignoreInteractiveChildren: false);
-        AttachWindowMoveDrag(TermsOverlayDragStrip, ignoreInteractiveChildren: false);
-        AttachWindowMoveDrag(BackupSettingsOverlay, ignoreInteractiveChildren: true);
-        AttachWindowMoveDrag(BackupSettingsScroller, ignoreInteractiveChildren: true);
-        AttachWindowMoveDrag(TermsAgreementOverlay, ignoreInteractiveChildren: true);
-        AttachWindowMoveDrag(TermsAgreementScroller, ignoreInteractiveChildren: true);
+        // Wave 38.1 Shared Public InnvtOverlayDragHelper (zero duplicate private drag helpers!)
+        _backupSettingsDragStrip = InnvtOverlayDragHelper.CreateWindowDragStrip();
+        _backupSettingsDragStrip.ZIndex = 1;
+        BackupSettingsOverlay.Children.Insert(0, _backupSettingsDragStrip);
+
+        _termsOverlayDragStrip = InnvtOverlayDragHelper.CreateWindowDragStrip();
+        _termsOverlayDragStrip.ZIndex = 1;
+        TermsAgreementOverlay.Children.Insert(0, _termsOverlayDragStrip);
+
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(BackupSettingsOverlay);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(BackupSettingsScroller);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(TermsAgreementOverlay);
+        InnvtOverlayDragHelper.AttachBackdropWindowDrag(TermsAgreementScroller);
+
+        DetachedFromVisualTree += (_, _) => DisposeActiveMigrationCoordinator();
 
         SpatialShell.AttachedToVisualTree += (_, _) => AttachPalmaBrandMark();
         SpatialShell.NavItemSelected += (_, args) =>
@@ -119,8 +147,10 @@ public partial class MainShellView : UserControl
     public InnvtStartupRecoveryHost RecoveryHost => StartupRecoveryHost;
     public InnvtOnboardingFlowHost OnboardingHost => OnboardingFlowHost;
     public InnvtWhatsNewDialog WhatsNewOverlay => WhatsNewDialog;
-    public InnvtBackupPreferenceStep BackupSettingsStep => SettingsBackupPreferenceStep;
+    public InnvtBackupDestinationSettingsView BackupDestinationSettingsView => SettingsBackupDestinationView;
     public InnvtExpandableAgreementCard TermsCard => SettingsAgreementCard;
+    public Border BackupSettingsDragStripControl => _backupSettingsDragStrip;
+    public Border TermsOverlayDragStripControl => _termsOverlayDragStrip;
 
     private void RebindViewModelObserver()
     {
@@ -304,7 +334,79 @@ public partial class MainShellView : UserControl
         if (!string.IsNullOrWhiteSpace(localPath))
         {
             vm.BackupCustomPath = localPath;
+            SettingsBackupDestinationView.PendingCustomFolderPath = localPath;
         }
+    }
+
+    private async Task RunImmediateBackupFromSettingsAsync()
+    {
+        if (DataContext is not PalmaShellViewModel vm)
+            return;
+
+        try
+        {
+            var result = await vm.RunImmediateBackupNowAsync();
+            SettingsBackupDestinationView.StatusResult = result;
+        }
+        catch (Exception ex)
+        {
+            var failed = new InnvtBackupMigrationResult
+            {
+                Status = InnvtBackupMigrationStatus.Failed,
+                Message = $"Could not complete immediate encrypted backup: {ex.Message}",
+            };
+            SettingsBackupDestinationView.StatusResult = failed;
+            vm.ApplyBackupMigrationResult(failed);
+        }
+    }
+
+    private async Task RunBackupDestinationMigrationAsync(InnvtBackupDestinationChangeRequestedArgs args)
+    {
+        if (DataContext is not PalmaShellViewModel vm)
+            return;
+
+        if (args.TargetProvider == InnvtBackupProvider.CustomFolder && string.IsNullOrWhiteSpace(args.CustomFolderPath))
+        {
+            var invalid = new InnvtBackupMigrationResult
+            {
+                Status = InnvtBackupMigrationStatus.DestinationUnavailable,
+                Message = "Choose a folder path for Custom Folder backups before switching destinations.",
+            };
+            SettingsBackupDestinationView.StatusResult = invalid;
+            vm.ApplyBackupMigrationResult(invalid);
+            return;
+        }
+
+        DisposeActiveMigrationCoordinator();
+        try
+        {
+            var (coordinator, request) = vm.PrepareBackupDestinationMigration(args);
+            _activeMigrationCoordinator = coordinator;
+            var result = await SettingsBackupDestinationView.RunMigrationAsync(coordinator, request);
+            vm.ApplyBackupMigrationResult(result);
+
+            if (result.Status != InnvtBackupMigrationStatus.TargetBackupConflict)
+            {
+                DisposeActiveMigrationCoordinator();
+            }
+        }
+        catch (Exception ex)
+        {
+            DisposeActiveMigrationCoordinator();
+            var failed = new InnvtBackupMigrationResult
+            {
+                Status = InnvtBackupMigrationStatus.Failed,
+                Message = $"Could not switch backup destination: {ex.Message}",
+            };
+            SettingsBackupDestinationView.StatusResult = failed;
+            vm.ApplyBackupMigrationResult(failed);
+        }
+    }
+
+    private void DisposeActiveMigrationCoordinator()
+    {
+        _activeMigrationCoordinator?.Dispose();
+        _activeMigrationCoordinator = null;
     }
 
     private async Task LaunchLegalUrlAsync()
@@ -321,34 +423,5 @@ public partial class MainShellView : UserControl
                 // Host OS launcher failure never throws out of legal sheet UI.
             }
         }
-    }
-
-    private static void AttachWindowMoveDrag(Control surface, bool ignoreInteractiveChildren)
-    {
-        surface.PointerPressed += (_, e) =>
-        {
-            var props = e.GetCurrentPoint(surface).Properties;
-            if (!props.IsLeftButtonPressed)
-                return;
-
-            if (ignoreInteractiveChildren && IsFromInteractiveDescendant(e.Source as Visual))
-                return;
-
-            if (TopLevel.GetTopLevel(surface) is Window window)
-            {
-                e.Handled = true;
-                window.BeginMoveDrag(e);
-            }
-        };
-    }
-
-    private static bool IsFromInteractiveDescendant(Visual? source)
-    {
-        for (var current = source; current is not null; current = current.GetVisualParent())
-        {
-            if (current is Button or ToggleButton or TextBox or ScrollBar or Thumb or CheckBox or RadioButton or ComboBox)
-                return true;
-        }
-        return false;
     }
 }

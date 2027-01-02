@@ -12,6 +12,7 @@ using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
 using Innvt.Framework.Avalonia.Controls.Onboarding;
 using Innvt.Framework.Avalonia.Presentation;
+using Innvt.Framework.Core.Onboarding;
 using Palma.Core.Domain;
 using Palma.Core.Services;
 using Palma.Infrastructure.Memory;
@@ -65,8 +66,18 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     [ObservableProperty] private InnvtBackupProvider _selectedBackupProvider = InnvtBackupProvider.LocalOnly;
     [ObservableProperty] private string? _backupCustomPath;
     [ObservableProperty] private InnvtBackupCadence _selectedBackupCadence = InnvtBackupCadence.Daily;
+    [ObservableProperty] private InnvtBackupProvider _pendingBackupProvider = InnvtBackupProvider.LocalOnly;
+    [ObservableProperty] private InnvtBackupCadence _pendingBackupCadence = InnvtBackupCadence.Daily;
+    [ObservableProperty] private InnvtBackupOldDestinationDisposition _backupOldDisposition =
+        InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit;
+    [ObservableProperty] private bool _isBackupDestinationPickerOpen;
+    [ObservableProperty] private DateTimeOffset? _lastBackupUtc;
+    [ObservableProperty] private long? _lastBackupSizeBytes;
+    [ObservableProperty] private InnvtBackupMigrationResult? _lastBackupMigrationResult;
+    [ObservableProperty] private InnvtBackupRecoveryReport? _lastInterruptedBackupRecoveryReport;
     [ObservableProperty] private IReadOnlyList<InnvtDetectedBackupLocation> _detectedBackupLocations = [];
     [ObservableProperty] private string _activeBackupSummary = "This Device Only · Daily";
+    [ObservableProperty] private string _activeBackupDirectoryPath = string.Empty;
     [ObservableProperty] private string _activeBackupDirectoryPreview = string.Empty;
     [ObservableProperty] private string _backupOperationStatus =
         "CNSA 2.0 INNVTKE1 (ML-KEM-1024 + AES-256-GCM) + ML-DSA-87 (palma-backup-v1) ready · 0 cloud bytes.";
@@ -363,6 +374,7 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
         IsRedactionSheetOpen = false;
+        IsBackupDestinationPickerOpen = false;
         IsBackupSettingsSheetOpen = false;
         IsTermsDialogOpen = false;
     }
@@ -535,12 +547,76 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
     {
         DetectedBackupLocations = _onboardingCoordinator.DetectBackupLocations();
         SyncOnboardingAndBackupProperties();
+        PendingBackupProvider = SelectedBackupProvider;
+        PendingBackupCadence = SelectedBackupCadence;
+        IsBackupDestinationPickerOpen = false;
         IsAskAvaOpen = false;
         IsQuickSearchOpen = false;
         IsRedactionSheetOpen = false;
         IsTermsDialogOpen = false;
         IsWhatsNewVisible = false;
         IsBackupSettingsSheetOpen = true;
+    }
+
+    /// <summary>
+    /// Prepares a Wave 38 live destination migration coordinator and canonical request backed by
+    /// Palma's SQLCipher snapshot transfer adapter and atomic preference commit callback.
+    /// </summary>
+    public (InnvtBackupDestinationMigrationCoordinator Coordinator, InnvtBackupMigrationRequest Request) PrepareBackupDestinationMigration(
+        InnvtBackupDestinationChangeRequestedArgs args,
+        string? explicitPassphrase = null)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+        var adapter = _onboardingCoordinator.CreateSnapshotTransferAdapter(
+            seedGraphSupplier: () => FamilyGraph,
+            explicitPassphrase: explicitPassphrase);
+        var keyFingerprint = adapter.ComputeActiveKeyFingerprintSha256();
+        var coordinator = _onboardingCoordinator.CreateDestinationMigrationCoordinator(adapter: adapter);
+        var request = _onboardingCoordinator.BuildBackupMigrationRequest(
+            targetProvider: args.TargetProvider,
+            targetCustomFolderPath: args.CustomFolderPath,
+            targetCadence: args.Cadence,
+            oldDisposition: args.OldDisposition,
+            keyFingerprintSha256: keyFingerprint,
+            conflictResolution: InnvtBackupTargetConflictResolution.Prompt,
+            appVersion: _effectiveAppVersion);
+        return (coordinator, request);
+    }
+
+    /// <summary>
+    /// Runs an immediate encrypted SQLCipher backup ("Back up now") into the active destination
+    /// and updates Settings metadata and status banner cleanly.
+    /// </summary>
+    public async Task<InnvtBackupMigrationResult> RunImmediateBackupNowAsync(
+        string? explicitPassphrase = null,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await _onboardingCoordinator.RunImmediateEncryptedBackupAsync(
+            seedGraphSupplier: () => FamilyGraph,
+            explicitPassphrase: explicitPassphrase,
+            appVersion: _effectiveAppVersion,
+            cancellationToken: cancellationToken).ConfigureAwait(true);
+        ApplyBackupMigrationResult(result);
+        return result;
+    }
+
+    /// <summary>
+    /// Synchronizes Settings summary, active directory path, last verified backup timestamp/size,
+    /// and plain-English status copy after a live destination switch or immediate backup finishes.
+    /// </summary>
+    public void ApplyBackupMigrationResult(InnvtBackupMigrationResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        LastBackupMigrationResult = result;
+        SyncOnboardingAndBackupProperties();
+        if (result.CommittedManifest is { } manifest)
+        {
+            LastBackupUtc = manifest.CreatedUtc;
+            LastBackupSizeBytes = manifest.Files.Sum(static f => f.SizeBytes);
+        }
+
+        var (title, detail, _) = InnvtBackupDestinationSettingsView.FormatMigrationOutcome(result);
+        BackupOperationStatus = $"{title}: {detail}";
     }
 
     [RelayCommand]
@@ -791,6 +867,23 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
 
     private void InitializeOnboardingAndBackupState(bool evaluateStartupGate)
     {
+        // Wave 38 Startup Recovery: clean any orphaned migration staging / interrupted journal
+        // before evaluating the zero-flash startup gate (no-op when no journal exists).
+        if (evaluateStartupGate && !string.IsNullOrWhiteSpace(_onboardingCoordinator.StateDirectory))
+        {
+            try
+            {
+                LastInterruptedBackupRecoveryReport = _onboardingCoordinator
+                    .RecoverInterruptedBackupMigrationAsync()
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            catch
+            {
+                // Best-effort startup recovery scan never blocks the calm startup gate.
+            }
+        }
+
         DetectedBackupLocations = _onboardingCoordinator.DetectBackupLocations();
         SyncOnboardingAndBackupProperties();
 
@@ -828,6 +921,8 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
         SelectedBackupProvider = state.BackupProvider;
         BackupCustomPath = state.BackupCustomPath;
         SelectedBackupCadence = state.BackupCadence;
+        PendingBackupProvider = state.BackupProvider;
+        PendingBackupCadence = state.BackupCadence;
 
         var providerName = PalmaOnboardingBackupCoordinator.FormatProviderDisplayName(state.BackupProvider);
         ActiveBackupSummary = state.BackupProvider == InnvtBackupProvider.LocalOnly
@@ -835,9 +930,18 @@ public partial class PalmaShellViewModel : ObservableObject, IAsyncDisposable
             : $"{providerName} · {state.BackupCadence}";
 
         var (resolvedDir, fellBack) = _onboardingCoordinator.ResolveActiveBackupDirectoryWithFallback();
+        ActiveBackupDirectoryPath = resolvedDir;
         ActiveBackupDirectoryPreview = fellBack
             ? $"{resolvedDir} (local device fallback until cloud folder is mounted)"
             : resolvedDir;
+
+        var (lastUtc, lastBytes) = _onboardingCoordinator.ReadActiveBackupManifestSummary();
+        if (lastUtc is not null)
+        {
+            LastBackupUtc = lastUtc;
+            LastBackupSizeBytes = lastBytes;
+        }
+
         OnPropertyChanged(nameof(AcceptedTermsVersionDisplay));
     }
 

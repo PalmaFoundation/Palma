@@ -211,6 +211,7 @@ public sealed class PalmaOnboardingBackupCoordinator
     private readonly InnvtBackupLocationResolver _locationResolver;
     private readonly PalmaPqcBackupService _pqcBackupService;
     private readonly string _localBackupRoot;
+    private readonly string _liveVaultDirectory;
     private readonly string? _stateDirectory;
     private readonly Func<bool>? _storageHealthProbe;
 
@@ -220,7 +221,8 @@ public sealed class PalmaOnboardingBackupCoordinator
         IInnvtBackupEnvironmentProbe? probe = null,
         PalmaPqcBackupService? pqcBackupService = null,
         string? stateDirectory = null,
-        Func<bool>? storageHealthProbe = null)
+        Func<bool>? storageHealthProbe = null,
+        string? liveVaultDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentException.ThrowIfNullOrWhiteSpace(localBackupRoot);
@@ -230,6 +232,11 @@ public sealed class PalmaOnboardingBackupCoordinator
         _locationResolver = new InnvtBackupLocationResolver(probe);
         _pqcBackupService = pqcBackupService ?? new PalmaPqcBackupService();
         _localBackupRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(localBackupRoot));
+        _liveVaultDirectory = string.IsNullOrWhiteSpace(liveVaultDirectory)
+            ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(
+                Path.GetDirectoryName(_localBackupRoot) ?? _localBackupRoot,
+                $"{Path.GetFileName(_localBackupRoot)}-live-vault")))
+            : Path.TrimEndingDirectorySeparator(Path.GetFullPath(liveVaultDirectory));
         _stateDirectory = string.IsNullOrWhiteSpace(stateDirectory)
             ? null
             : Path.TrimEndingDirectorySeparator(Path.GetFullPath(stateDirectory));
@@ -246,12 +253,20 @@ public sealed class PalmaOnboardingBackupCoordinator
             : Path.GetFullPath(appDataRoot);
 
         var stateDir = Path.Combine(baseRoot, "state");
-        var localBackupRoot = Path.Combine(baseRoot, "vault");
+        var liveVaultDir = Path.Combine(baseRoot, "vault");
+        var localBackupRoot = Path.Combine(baseRoot, "local-backups");
         Directory.CreateDirectory(stateDir);
+        Directory.CreateDirectory(liveVaultDir);
         Directory.CreateDirectory(localBackupRoot);
 
         var store = new InnvtOnboardingStateStore(stateDir);
-        return new PalmaOnboardingBackupCoordinator(store, localBackupRoot, probe, pqcBackupService, stateDirectory: stateDir);
+        return new PalmaOnboardingBackupCoordinator(
+            store,
+            localBackupRoot,
+            probe,
+            pqcBackupService,
+            stateDirectory: stateDir,
+            liveVaultDirectory: liveVaultDir);
     }
 
     public static PalmaOnboardingBackupCoordinator CreateForDirectory(
@@ -259,16 +274,28 @@ public sealed class PalmaOnboardingBackupCoordinator
         string localBackupRoot,
         IInnvtBackupEnvironmentProbe? probe = null,
         PalmaPqcBackupService? pqcBackupService = null,
-        Func<bool>? storageHealthProbe = null)
+        Func<bool>? storageHealthProbe = null,
+        string? liveVaultDirectory = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(stateDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(localBackupRoot);
 
         Directory.CreateDirectory(stateDirectory);
         Directory.CreateDirectory(localBackupRoot);
+        if (!string.IsNullOrWhiteSpace(liveVaultDirectory))
+        {
+            Directory.CreateDirectory(liveVaultDirectory);
+        }
 
         var store = new InnvtOnboardingStateStore(stateDirectory);
-        return new PalmaOnboardingBackupCoordinator(store, localBackupRoot, probe, pqcBackupService, stateDirectory, storageHealthProbe);
+        return new PalmaOnboardingBackupCoordinator(
+            store,
+            localBackupRoot,
+            probe,
+            pqcBackupService,
+            stateDirectory,
+            storageHealthProbe,
+            liveVaultDirectory);
     }
 
     public static PalmaOnboardingBackupCoordinator CreateInMemoryPreview(
@@ -287,19 +314,25 @@ public sealed class PalmaOnboardingBackupCoordinator
             BackupCadence = InnvtBackupCadence.Daily,
         };
 
-        var previewBackupRoot = Path.Combine(Path.GetTempPath(), "palma-preview-vault");
+        var previewBase = Path.Combine(Path.GetTempPath(), "palma-preview");
+        var previewBackupRoot = Path.Combine(previewBase, "local-backups");
+        var previewLiveVault = Path.Combine(previewBase, "vault");
         return new PalmaOnboardingBackupCoordinator(
             new InMemoryPalmaOnboardingStateStore(completedDefault),
             previewBackupRoot,
             probe,
-            pqcBackupService);
+            pqcBackupService,
+            liveVaultDirectory: previewLiveVault);
     }
 
     public InnvtOnboardingState CurrentState => _gate.CurrentState;
     public IInnvtOnboardingGate OnboardingGate => _gate;
     public PalmaPqcBackupService PqcBackupService => _pqcBackupService;
     public string LocalBackupRoot => _localBackupRoot;
+    public string LiveVaultDirectory => _liveVaultDirectory;
     public string? StateDirectory => _stateDirectory;
+    public string MigrationJournalDirectory => _stateDirectory ?? _localBackupRoot;
+    public string MigrationJournalPath => Path.Combine(MigrationJournalDirectory, FileBackupMigrationJournalStore.DefaultJournalFileName);
 
     public IReadOnlyList<InnvtDetectedBackupLocation> DetectBackupLocations() =>
         _locationResolver.DetectLocations(BackupFolderAppName, _localBackupRoot);
@@ -380,6 +413,8 @@ public sealed class PalmaOnboardingBackupCoordinator
         candidateDirs.Add(Path.Combine(_localBackupRoot, "Backups"));
         candidateDirs.Add(Path.Combine(_localBackupRoot, InnvtDatabaseMigrationSnapshotGuard.DefaultSnapshotFolderName));
         candidateDirs.Add(_localBackupRoot);
+        candidateDirs.Add(Path.Combine(_liveVaultDirectory, InnvtDatabaseMigrationSnapshotGuard.DefaultSnapshotFolderName));
+        candidateDirs.Add(_liveVaultDirectory);
 
         PalmaDiscoveredBackup? newest = null;
         var visited = new HashSet<string>(StringComparer.Ordinal);
@@ -877,6 +912,277 @@ public sealed class PalmaOnboardingBackupCoordinator
         InnvtBackupProvider.InnvtOneFuture => "Innvt One Cloud Sync (Coming Soon)",
         _ => "This Device Only",
     };
+
+    /// <summary>
+    /// Creates Palma's Wave 38 encrypted SQLCipher snapshot transfer adapter backed either by an
+    /// explicit test passphrase or by live vault key custody (<see cref="PalmaVaultStore.CreateMasterKeyProviderWithCustodyUpgrade"/>).
+    /// </summary>
+    public PalmaBackupSnapshotTransferAdapter CreateSnapshotTransferAdapter(
+        Func<FamilyTreeGraph>? seedGraphSupplier = null,
+        string? explicitPassphrase = null)
+    {
+        return string.IsNullOrWhiteSpace(explicitPassphrase)
+            ? PalmaBackupSnapshotTransferAdapter.FromVaultCustody(_liveVaultDirectory, seedGraphSupplier, _pqcBackupService)
+            : PalmaBackupSnapshotTransferAdapter.FromPassphrase(explicitPassphrase, seedGraphSupplier, _pqcBackupService);
+    }
+
+    /// <summary>
+    /// Creates a Wave 38 <see cref="InnvtBackupDestinationMigrationCoordinator"/> wired to Palma's
+    /// SQLCipher snapshot transfer adapter and crash-safe migration journal.
+    /// </summary>
+    public InnvtBackupDestinationMigrationCoordinator CreateDestinationMigrationCoordinator(
+        IBackupSnapshotTransferAdapter? adapter = null,
+        IBackupDestinationProbe? probe = null,
+        IBackupMigrationJournalStore? journalStore = null,
+        IBackupScheduledSyncPauseHandle? pauseHandle = null,
+        Func<FamilyTreeGraph>? seedGraphSupplier = null,
+        string? explicitPassphrase = null)
+    {
+        var effectiveAdapter = adapter ?? CreateSnapshotTransferAdapter(seedGraphSupplier, explicitPassphrase);
+        var effectiveJournal = journalStore ?? new FileBackupMigrationJournalStore(MigrationJournalDirectory);
+        return new InnvtBackupDestinationMigrationCoordinator(
+            effectiveAdapter,
+            effectiveJournal,
+            probe ?? FileSystemBackupDestinationProbe.Instance,
+            pauseHandle);
+    }
+
+    /// <summary>
+    /// Builds a canonical Wave 38 <see cref="InnvtBackupMigrationRequest"/> transitioning from Palma's
+    /// active backup endpoint to the requested target provider/path/cadence, flipping persisted preference
+    /// atomically ONLY after verified staging and integrity check pass.
+    /// </summary>
+    public InnvtBackupMigrationRequest BuildBackupMigrationRequest(
+        InnvtBackupProvider targetProvider,
+        string? targetCustomFolderPath,
+        InnvtBackupCadence targetCadence,
+        InnvtBackupOldDestinationDisposition oldDisposition,
+        string keyFingerprintSha256,
+        InnvtBackupTargetConflictResolution conflictResolution = InnvtBackupTargetConflictResolution.Prompt,
+        string? appVersion = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyFingerprintSha256);
+
+        var state = CurrentState;
+        var (sourceDir, fellBack) = ResolveActiveBackupDirectoryWithFallback();
+        var sourceProvider = fellBack ? InnvtBackupProvider.LocalOnly : state.BackupProvider;
+        var sourceCustom = sourceProvider == InnvtBackupProvider.CustomFolder ? state.BackupCustomPath : null;
+
+        var normalizedCustom = targetProvider == InnvtBackupProvider.CustomFolder
+            ? targetCustomFolderPath?.Trim()
+            : null;
+        var targetDir = ResolveBackupDirectory(targetProvider, normalizedCustom);
+        var effectiveVersion = string.IsNullOrWhiteSpace(appVersion) ? CurrentAppVersion : appVersion.Trim();
+
+        return new InnvtBackupMigrationRequest
+        {
+            AppId = CanonicalBackupIdentity.ApplicationId,
+            AppVersion = effectiveVersion,
+            DatabaseSchemaVersion = PalmaVaultStore.CurrentSchemaVersion,
+            KeyFingerprintSha256 = keyFingerprintSha256,
+            LiveVaultDirectory = _liveVaultDirectory,
+            Source = new InnvtBackupEndpoint(sourceProvider, sourceDir, state.BackupCadence, sourceCustom),
+            Target = new InnvtBackupEndpoint(targetProvider, targetDir, targetCadence, normalizedCustom),
+            OldDisposition = oldDisposition,
+            ConflictResolution = conflictResolution,
+            CommitPreferenceAsync = (endpoint, _) =>
+            {
+                UpdateBackupPreference(endpoint.Provider, endpoint.CustomPath, endpoint.Cadence);
+                return Task.CompletedTask;
+            },
+        };
+    }
+
+    /// <summary>
+    /// Runs Wave 38 startup recovery (<c>RecoverInterruptedMigrationAsync</c>) to roll back or clean
+    /// any orphaned <c>.innvt-migration-staging-*</c> / <c>.innvt-migration-prev-*</c> artifacts left
+    /// by a prior interrupted switch without creating new vault files during cold launch.
+    /// </summary>
+    public async Task<InnvtBackupRecoveryReport> RecoverInterruptedBackupMigrationAsync(
+        IBackupDestinationProbe? probe = null,
+        IBackupMigrationJournalStore? journalStore = null,
+        CancellationToken cancellationToken = default)
+    {
+        var scanDirs = new List<string>
+        {
+            Path.Combine(_localBackupRoot, "Backups"),
+        };
+
+        try
+        {
+            var (activeDir, _) = ResolveActiveBackupDirectoryWithFallback();
+            if (!string.IsNullOrWhiteSpace(activeDir))
+            {
+                scanDirs.Add(activeDir);
+            }
+        }
+        catch
+        {
+            // Unmounted external/cloud paths never block startup recovery scan.
+        }
+
+        using var coordinator = CreateDestinationMigrationCoordinator(
+            adapter: PalmaBackupSnapshotTransferAdapter.FromVaultCustody(_liveVaultDirectory),
+            probe: probe,
+            journalStore: journalStore);
+        return await coordinator.RecoverInterruptedMigrationAsync(scanDirs, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Reads the latest Wave 38 <c>backup-manifest.v1.json</c> from the active backup destination
+    /// to surface verified timestamp and archive size in Settings without mutating disk state.
+    /// </summary>
+    public (DateTimeOffset? LastBackupUtc, long? TotalSizeBytes) ReadActiveBackupManifestSummary()
+    {
+        try
+        {
+            var (activeDir, _) = ResolveActiveBackupDirectoryWithFallback();
+            var manifestPath = Path.Combine(activeDir, InnvtBackupArchiveManifest.FileName);
+            if (!File.Exists(manifestPath))
+            {
+                return (null, null);
+            }
+
+            EnsureTargetIsNotSymlink(manifestPath);
+            var manifest = JsonSerializer.Deserialize<InnvtBackupArchiveManifest>(
+                File.ReadAllBytes(manifestPath),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (manifest is null || manifest.Files.Count == 0)
+            {
+                return (null, null);
+            }
+
+            return (manifest.CreatedUtc, manifest.Files.Sum(static f => f.SizeBytes));
+        }
+        catch
+        {
+            return (null, null);
+        }
+    }
+
+    /// <summary>
+    /// Performs an immediate encrypted SQLCipher snapshot backup ("Back up now") into the active
+    /// destination using staging, SHA-256 manifest digests, and read-only <c>PRAGMA integrity_check(1)</c>.
+    /// </summary>
+    public async Task<InnvtBackupMigrationResult> RunImmediateEncryptedBackupAsync(
+        Func<FamilyTreeGraph>? seedGraphSupplier = null,
+        string? explicitPassphrase = null,
+        string? appVersion = null,
+        CancellationToken cancellationToken = default)
+    {
+        var adapter = CreateSnapshotTransferAdapter(seedGraphSupplier, explicitPassphrase);
+        var keyFp = adapter.ComputeActiveKeyFingerprintSha256();
+        var (activeDir, fellBack) = ResolveActiveBackupDirectoryWithFallback();
+        var effectiveProvider = fellBack ? InnvtBackupProvider.LocalOnly : CurrentState.BackupProvider;
+        var effectiveVersion = string.IsNullOrWhiteSpace(appVersion) ? CurrentAppVersion : appVersion.Trim();
+        var probe = FileSystemBackupDestinationProbe.Instance;
+
+        var probeResult = await probe.ProbeWriteAccessAsync(activeDir, cancellationToken).ConfigureAwait(false);
+        if (!probeResult.IsReachable || !probeResult.IsWritable)
+        {
+            return new InnvtBackupMigrationResult
+            {
+                Status = probeResult.FailureStatus == InnvtBackupMigrationStatus.Succeeded
+                    ? InnvtBackupMigrationStatus.DestinationUnavailable
+                    : probeResult.FailureStatus,
+                Message = probeResult.DiagnosticMessage ?? "Could not write to the active backup destination.",
+                ActiveEndpoint = new InnvtBackupEndpoint(effectiveProvider, activeDir, CurrentState.BackupCadence, CurrentState.BackupCustomPath),
+            };
+        }
+
+        var stagingDir = Path.Combine(probeResult.CanonicalDirectoryPath, $".innvt-migration-staging-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(stagingDir);
+        try
+        {
+            var endpoint = new InnvtBackupEndpoint(
+                effectiveProvider,
+                probeResult.CanonicalDirectoryPath,
+                CurrentState.BackupCadence,
+                effectiveProvider == InnvtBackupProvider.CustomFolder ? CurrentState.BackupCustomPath : null);
+            var req = new InnvtBackupMigrationRequest
+            {
+                AppId = CanonicalBackupIdentity.ApplicationId,
+                AppVersion = effectiveVersion,
+                DatabaseSchemaVersion = PalmaVaultStore.CurrentSchemaVersion,
+                KeyFingerprintSha256 = keyFp,
+                LiveVaultDirectory = _liveVaultDirectory,
+                Source = endpoint,
+                Target = endpoint,
+            };
+
+            await adapter.ExportConsistentBackupSnapshotAsync(_liveVaultDirectory, stagingDir, req, cancellationToken).ConfigureAwait(false);
+
+            var digests = new List<InnvtBackupFileDigest>();
+            foreach (var file in Directory.EnumerateFiles(stagingDir, "*", SearchOption.AllDirectories).OrderBy(static p => p, StringComparer.Ordinal))
+            {
+                var rel = Path.GetRelativePath(stagingDir, file);
+                var bytes = await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
+                var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                var verified = await adapter.VerifyEncryptedBackupFileAsync(file, keyFp, cancellationToken).ConfigureAwait(false);
+                if (!verified)
+                {
+                    return new InnvtBackupMigrationResult
+                    {
+                        Status = InnvtBackupMigrationStatus.VerificationFailed,
+                        Message = "Immediate encrypted backup failed SQLCipher integrity verification.",
+                        ActiveEndpoint = endpoint,
+                    };
+                }
+
+                digests.Add(new InnvtBackupFileDigest(rel, bytes.LongLength, sha));
+            }
+
+            var manifest = new InnvtBackupArchiveManifest
+            {
+                AppId = CanonicalBackupIdentity.ApplicationId,
+                AppVersion = effectiveVersion,
+                DatabaseSchemaVersion = PalmaVaultStore.CurrentSchemaVersion,
+                KeyFingerprintSha256 = keyFp,
+                CreatedUtc = DateTimeOffset.UtcNow,
+                Provider = effectiveProvider,
+                Cadence = CurrentState.BackupCadence,
+                EncryptedAtRest = true,
+                Files = digests,
+            };
+
+            foreach (var digest in digests)
+            {
+                var stagedFile = Path.Combine(stagingDir, digest.RelativePath);
+                var finalFile = Path.Combine(probeResult.CanonicalDirectoryPath, digest.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(finalFile)!);
+                File.Move(stagedFile, finalFile, overwrite: true);
+            }
+
+            var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true });
+            WriteFileAtomically0600(
+                probeResult.CanonicalDirectoryPath,
+                Path.Combine(probeResult.CanonicalDirectoryPath, InnvtBackupArchiveManifest.FileName),
+                manifestBytes);
+
+            return new InnvtBackupMigrationResult
+            {
+                Status = InnvtBackupMigrationStatus.Succeeded,
+                Message = "Encrypted family vault backup verified and saved.",
+                ActiveEndpoint = endpoint,
+                CommittedManifest = manifest,
+                AsyncCloudSyncNote = InnvtBackupDestinationMigrationCoordinator.BuildAsyncCloudSyncNote(effectiveProvider),
+            };
+        }
+        finally
+        {
+            if (Directory.Exists(stagingDir))
+            {
+                try
+                {
+                    Directory.Delete(stagingDir, recursive: true);
+                }
+                catch
+                {
+                    // Best-effort staging cleanup.
+                }
+            }
+        }
+    }
 
     private static string GetDefaultLocalAppDataRoot()
     {

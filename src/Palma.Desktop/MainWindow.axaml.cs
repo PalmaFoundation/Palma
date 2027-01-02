@@ -12,7 +12,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        InnvtWindowChrome.ApplyForMaterial(this, isSolid: false);
+        InnvtWindowChrome.ApplyDesktopWindowDefaults(
+            this,
+            defaultWidth: 1280,
+            defaultHeight: 800,
+            minWidth: 480,
+            minHeight: 480,
+            allowTransparency: true);
     }
 
     public MainWindow(PalmaShellViewModel viewModel) : this()

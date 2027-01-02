@@ -1148,4 +1148,409 @@ public sealed class PalmaCoreAndVaultTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    private sealed class ConstrainedFreeSpaceProbe(long reportedFreeBytes) : IBackupDestinationProbe
+    {
+        public string NormalizeCanonicalPath(string path) => FileSystemBackupDestinationProbe.Instance.NormalizeCanonicalPath(path);
+
+        public async Task<InnvtBackupDestinationProbeResult> ProbeWriteAccessAsync(string targetDirectory, CancellationToken cancellationToken)
+        {
+            var real = await FileSystemBackupDestinationProbe.Instance.ProbeWriteAccessAsync(targetDirectory, cancellationToken);
+            return real with { AvailableFreeBytes = reportedFreeBytes };
+        }
+
+        public Task<IReadOnlyList<string>> DetectUnhydratedCloudStubsAsync(string directory, CancellationToken cancellationToken) =>
+            FileSystemBackupDestinationProbe.Instance.DetectUnhydratedCloudStubsAsync(directory, cancellationToken);
+
+        public long? TryGetAvailableFreeSpaceBytes(string targetDirectory) => reportedFreeBytes;
+    }
+
+    [Fact]
+    public async Task Wave38_Live_Backup_Destination_Migration_EndToEnd_WalNormalization_Conflicts_Guards_And_CrashRecovery()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave38-mig-{Guid.NewGuid():N}");
+        var customA = Path.Combine(tempRoot, "custom-drive-a");
+        var customB = Path.Combine(tempRoot, "custom-drive-b");
+        var conflictFolder = Path.Combine(tempRoot, "existing-cloud-backup");
+        Directory.CreateDirectory(customA);
+        Directory.CreateDirectory(customB);
+        Directory.CreateDirectory(conflictFolder);
+
+        const string passphrase = "wave38-palma-nilavilakku-key";
+        var keyBytes = PalmaVaultStore.DeriveVaultKeyBytes(passphrase);
+        var keyHex = Convert.ToHexStringLower(keyBytes);
+        var keyFingerprint = PalmaSqlCipherBackupEngine.ComputeKeyFingerprintSha256(keyBytes);
+
+        try
+        {
+            // 1. Live app coordinator keeps live vault (vault/) strictly disjoint from local backup root (local-backups/)
+            var appCoord = PalmaOnboardingBackupCoordinator.CreateForLiveApp(tempRoot);
+            Assert.NotEqual(appCoord.LiveVaultDirectory, appCoord.LocalBackupRoot);
+            Assert.False(appCoord.LocalBackupRoot.StartsWith(appCoord.LiveVaultDirectory + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            Assert.False(appCoord.LiveVaultDirectory.StartsWith(appCoord.LocalBackupRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+            appCoord.CompleteOnboarding(InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, "0.1.0");
+
+            // Seed real encrypted SQLCipher live DB in WAL mode so we prove WAL -> DELETE normalization!
+            var liveDbPath = Path.Combine(appCoord.LiveVaultDirectory, PalmaSqlCipherBackupEngine.VaultDatabaseFileName);
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            var liveVault = new PalmaVaultStore(liveDbPath, passphrase);
+            await liveVault.InitializeAsync(ct);
+            await liveVault.UpsertMemberAsync(graph.Members[0], ct);
+            await liveVault.UpsertOralStoryAsync(graph.OralStories[0], ct);
+
+            await using (var walConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = liveDbPath, Pooling = false }.ToString()))
+            {
+                await walConn.OpenAsync(ct);
+                await using (var keyCmd = walConn.CreateCommand())
+                {
+                    keyCmd.CommandText = $"PRAGMA key = \"x'{keyHex}'\"; PRAGMA cipher_memory_security = ON;";
+                    await keyCmd.ExecuteNonQueryAsync(ct);
+                }
+
+                await using var walCmd = walConn.CreateCommand();
+                walCmd.CommandText = "PRAGMA journal_mode = WAL;";
+                var liveMode = (await walCmd.ExecuteScalarAsync(ct) as string)?.Trim();
+                Assert.Equal("wal", liveMode, ignoreCase: true);
+            }
+
+            // 2. Immediate backup ("Back up now") into LocalOnly produces verified WAL-free snapshot
+            var immediateResult = await appCoord.RunImmediateEncryptedBackupAsync(
+                seedGraphSupplier: () => graph,
+                explicitPassphrase: passphrase,
+                cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, immediateResult.Status);
+            Assert.NotNull(immediateResult.CommittedManifest);
+            var localBackupsDir = appCoord.ResolveBackupDirectory(InnvtBackupProvider.LocalOnly);
+            Assert.True(File.Exists(Path.Combine(localBackupsDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName)));
+            Assert.True(File.Exists(Path.Combine(localBackupsDir, InnvtBackupArchiveManifest.FileName)));
+
+            // 3. Live switch LocalOnly -> CustomA (Move / RemoveAfterVerifiedCommit)
+            var adapter = appCoord.CreateSnapshotTransferAdapter(seedGraphSupplier: () => graph, explicitPassphrase: passphrase);
+            using var migCoord = appCoord.CreateDestinationMigrationCoordinator(adapter: adapter);
+
+            var moveToCustomAReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.CustomFolder,
+                customA,
+                InnvtBackupCadence.Weekly,
+                InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit,
+                keyFingerprint);
+            var moveToAResult = await migCoord.MigrateAsync(moveToCustomAReq, cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, moveToAResult.Status);
+            Assert.Equal(InnvtBackupProvider.CustomFolder, appCoord.CurrentState.BackupProvider);
+            Assert.Equal(customA, appCoord.CurrentState.BackupCustomPath);
+            Assert.Equal(InnvtBackupCadence.Weekly, appCoord.CurrentState.BackupCadence);
+
+            // Verify target DB has journal_mode=DELETE, zero -wal/-shm sidecars, zero staging dirs, and passes integrity_check!
+            var targetADir = appCoord.ResolveBackupDirectory(InnvtBackupProvider.CustomFolder, customA);
+            var targetADb = Path.Combine(targetADir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName);
+            Assert.True(File.Exists(targetADb));
+            Assert.False(File.Exists(targetADb + "-wal"));
+            Assert.False(File.Exists(targetADb + "-shm"));
+            Assert.Empty(Directory.EnumerateDirectories(targetADir, ".innvt-migration-*"));
+
+            await using (var roConn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = targetADb, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString()))
+            {
+                await roConn.OpenAsync(ct);
+                await using var keyCmd = roConn.CreateCommand();
+                keyCmd.CommandText = $"PRAGMA key = \"x'{keyHex}'\"; PRAGMA cipher_memory_security = ON;";
+                await keyCmd.ExecuteNonQueryAsync(ct);
+                await using var modeCmd = roConn.CreateCommand();
+                modeCmd.CommandText = "PRAGMA journal_mode;";
+                Assert.Equal("delete", (await modeCmd.ExecuteScalarAsync(ct) as string)?.Trim(), ignoreCase: true);
+                await using var checkCmd = roConn.CreateCommand();
+                checkCmd.CommandText = "PRAGMA integrity_check(1);";
+                Assert.Equal("ok", (await checkCmd.ExecuteScalarAsync(ct) as string)?.Trim(), ignoreCase: true);
+            }
+
+            // Old local backup artifacts removed after verified commit while live vault remains 100% untouched!
+            Assert.False(File.Exists(Path.Combine(localBackupsDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName)));
+            Assert.True(File.Exists(liveDbPath));
+
+            // 4. Switch CustomA -> CustomB with KeepOldCopy retains CustomA backup
+            var keepToBReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.CustomFolder,
+                customB,
+                InnvtBackupCadence.Daily,
+                InnvtBackupOldDestinationDisposition.KeepOldCopy,
+                keyFingerprint);
+            var keepToBResult = await migCoord.MigrateAsync(keepToBReq, cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, keepToBResult.Status);
+            Assert.True(File.Exists(targetADb), "KeepOldCopy must retain previous backup artifact.");
+            var targetBDir = appCoord.ResolveBackupDirectory(InnvtBackupProvider.CustomFolder, customB);
+            Assert.True(File.Exists(Path.Combine(targetBDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName)));
+
+            // 5. Switch CustomB -> LocalOnly (Move) works cleanly back to local device!
+            var backToLocalReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.LocalOnly,
+                null,
+                InnvtBackupCadence.Manual,
+                InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit,
+                keyFingerprint);
+            var backToLocalResult = await migCoord.MigrateAsync(backToLocalReq, cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, backToLocalResult.Status);
+            Assert.Equal(InnvtBackupProvider.LocalOnly, appCoord.CurrentState.BackupProvider);
+            Assert.False(File.Exists(Path.Combine(targetBDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName)));
+            Assert.True(File.Exists(Path.Combine(localBackupsDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName)));
+
+            // 6. 3-Way Target Conflict Resolution (Prompt -> Cancel -> RestoreFromExistingTarget -> OverwriteTargetWithCurrent)
+            // Prepare conflictFolder with a verified backup containing 2 members (graph.Members[0] + graph.Members[1])
+            await liveVault.UpsertMemberAsync(graph.Members[1], ct);
+            var seedConflictReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.CustomFolder,
+                conflictFolder,
+                InnvtBackupCadence.Daily,
+                InnvtBackupOldDestinationDisposition.KeepOldCopy,
+                keyFingerprint);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, (await migCoord.MigrateAsync(seedConflictReq, cancellationToken: ct)).Status);
+
+            // Switch back to LocalOnly with KeepOldCopy (overwriting the earlier local copy) so conflictFolder retains its 2-member verified backup
+            var returnLocalKeep = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.LocalOnly,
+                null,
+                InnvtBackupCadence.Daily,
+                InnvtBackupOldDestinationDisposition.KeepOldCopy,
+                keyFingerprint,
+                conflictResolution: InnvtBackupTargetConflictResolution.OverwriteTargetWithCurrent);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, (await migCoord.MigrateAsync(returnLocalKeep, cancellationToken: ct)).Status);
+
+            // Mutate live vault to have 3 members, then try switching to conflictFolder with Prompt
+            await liveVault.UpsertMemberAsync(graph.Members[2], ct);
+            var conflictPromptReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.CustomFolder,
+                conflictFolder,
+                InnvtBackupCadence.Weekly,
+                InnvtBackupOldDestinationDisposition.KeepOldCopy,
+                keyFingerprint,
+                conflictResolution: InnvtBackupTargetConflictResolution.Prompt);
+            var promptResult = await migCoord.MigrateAsync(conflictPromptReq, cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.TargetBackupConflict, promptResult.Status);
+            Assert.NotNull(promptResult.Conflict);
+            Assert.True(promptResult.Conflict!.HasManifest);
+            Assert.True(promptResult.Conflict.IsVerifiedIntact);
+            Assert.True(promptResult.Conflict.KeyFingerprintMatches);
+            Assert.Equal(InnvtBackupProvider.LocalOnly, appCoord.CurrentState.BackupProvider);
+
+            // 6a. Cancel keeps original active endpoint & 3-member live vault untouched
+            var cancelResult = await migCoord.MigrateAsync(
+                conflictPromptReq with { ConflictResolution = InnvtBackupTargetConflictResolution.Cancel },
+                cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Cancelled, cancelResult.Status);
+            Assert.Equal(InnvtBackupProvider.LocalOnly, appCoord.CurrentState.BackupProvider);
+            Assert.Equal(3, (await new PalmaVaultStore(liveDbPath, passphrase).LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct)).Members.Length);
+
+            // 6b. RestoreFromExistingTarget restores 2-member verified backup into live vault & switches endpoint
+            var restoreResult = await migCoord.MigrateAsync(
+                conflictPromptReq with { ConflictResolution = InnvtBackupTargetConflictResolution.RestoreFromExistingTarget },
+                cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, restoreResult.Status);
+            Assert.Equal(InnvtBackupProvider.CustomFolder, appCoord.CurrentState.BackupProvider);
+            Assert.Equal(2, (await new PalmaVaultStore(liveDbPath, passphrase).LoadFamilyGraphAsync(graph.FamilyTitle, graph.PrimaryAncestralHouse, ct)).Members.Length);
+
+            // 6c. Add member[3], switch back to LocalOnly, then OverwriteTargetWithCurrent replaces conflictFolder cleanly
+            await new PalmaVaultStore(liveDbPath, passphrase).UpsertMemberAsync(graph.Members[3], ct);
+            Assert.Equal(
+                InnvtBackupMigrationStatus.Succeeded,
+                (await migCoord.MigrateAsync(
+                    appCoord.BuildBackupMigrationRequest(
+                        InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily,
+                        InnvtBackupOldDestinationDisposition.KeepOldCopy, keyFingerprint,
+                        InnvtBackupTargetConflictResolution.OverwriteTargetWithCurrent),
+                    cancellationToken: ct)).Status);
+            var overwriteReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.CustomFolder,
+                conflictFolder,
+                InnvtBackupCadence.Daily,
+                InnvtBackupOldDestinationDisposition.KeepOldCopy,
+                keyFingerprint,
+                conflictResolution: InnvtBackupTargetConflictResolution.OverwriteTargetWithCurrent);
+            var overwriteResult = await migCoord.MigrateAsync(overwriteReq, cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, overwriteResult.Status);
+
+            // 7. Safety Guards: invalid nested/live-vault path, insufficient free space, .icloud unhydrated stub, key mismatch
+            var nestedLiveTarget = Path.Combine(appCoord.LiveVaultDirectory, "nested-backup");
+            var nestedReq = appCoord.BuildBackupMigrationRequest(
+                InnvtBackupProvider.CustomFolder, nestedLiveTarget, InnvtBackupCadence.Daily,
+                InnvtBackupOldDestinationDisposition.KeepOldCopy, keyFingerprint);
+            var nestedResult = await migCoord.MigrateAsync(nestedReq, cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.InvalidNestedOrLiveVaultPath, nestedResult.Status);
+
+            using (var lowSpaceCoord = appCoord.CreateDestinationMigrationCoordinator(
+                       adapter: adapter,
+                       probe: new ConstrainedFreeSpaceProbe(reportedFreeBytes: 1024)))
+            {
+                var lowSpaceDir = Path.Combine(tempRoot, "tiny-usb");
+                Directory.CreateDirectory(lowSpaceDir);
+                var lowSpaceReq = appCoord.BuildBackupMigrationRequest(
+                    InnvtBackupProvider.CustomFolder, lowSpaceDir, InnvtBackupCadence.Daily,
+                    InnvtBackupOldDestinationDisposition.KeepOldCopy, keyFingerprint);
+                var lowSpaceResult = await lowSpaceCoord.MigrateAsync(lowSpaceReq, cancellationToken: ct);
+                Assert.Equal(InnvtBackupMigrationStatus.InsufficientSpace, lowSpaceResult.Status);
+                Assert.NotNull(lowSpaceResult.RequiredBytes);
+                Assert.Equal(1024L, lowSpaceResult.AvailableBytes);
+            }
+
+            // Unhydrated .icloud placeholder in active source folder MUST refuse switch
+            var conflictResolvedDir = appCoord.ResolveBackupDirectory(InnvtBackupProvider.CustomFolder, conflictFolder);
+            var icloudStubPath = Path.Combine(conflictResolvedDir, ".palma-family.db.icloud");
+            await File.WriteAllTextAsync(icloudStubPath, "icloud-stub", ct);
+            var stubBlockedDir = Path.Combine(tempRoot, "post-stub-dest");
+            Directory.CreateDirectory(stubBlockedDir);
+            var stubResult = await migCoord.MigrateAsync(
+                appCoord.BuildBackupMigrationRequest(
+                    InnvtBackupProvider.CustomFolder, stubBlockedDir, InnvtBackupCadence.Daily,
+                    InnvtBackupOldDestinationDisposition.KeepOldCopy, keyFingerprint),
+                cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.SourceCloudFilesNotDownloaded, stubResult.Status);
+            Assert.NotEmpty(stubResult.UnhydratedCloudFiles);
+            File.Delete(icloudStubPath);
+
+            // Key-fingerprint mismatch on RestoreFromExistingTarget MUST fail closed
+            var wrongKeyAdapter = PalmaBackupSnapshotTransferAdapter.FromPassphrase("different-family-passphrase");
+            using (var wrongKeyCoord = appCoord.CreateDestinationMigrationCoordinator(adapter: wrongKeyAdapter))
+            {
+                var wrongKeyReq = appCoord.BuildBackupMigrationRequest(
+                    InnvtBackupProvider.CustomFolder,
+                    customA,
+                    InnvtBackupCadence.Daily,
+                    InnvtBackupOldDestinationDisposition.KeepOldCopy,
+                    wrongKeyAdapter.ComputeActiveKeyFingerprintSha256(),
+                    conflictResolution: InnvtBackupTargetConflictResolution.RestoreFromExistingTarget);
+                var wrongKeyResult = await wrongKeyCoord.MigrateAsync(wrongKeyReq, cancellationToken: ct);
+                Assert.Equal(InnvtBackupMigrationStatus.KeyFingerprintMismatch, wrongKeyResult.Status);
+            }
+
+            // 8. Interrupted Crash Recovery cleans orphaned staging + restores aside dir + clears journal
+            var crashTarget = Path.Combine(tempRoot, "crash-target");
+            var orphanStaging = Path.Combine(crashTarget, ".innvt-migration-staging-crashed");
+            var orphanAside = Path.Combine(crashTarget, ".innvt-migration-prev-crashed");
+            Directory.CreateDirectory(orphanStaging);
+            Directory.CreateDirectory(orphanAside);
+            await File.WriteAllTextAsync(Path.Combine(orphanStaging, "partial.db"), "partial", ct);
+            await File.WriteAllTextAsync(Path.Combine(orphanAside, "kept-original.dat"), "original-intact", ct);
+
+            var journalStore = new FileBackupMigrationJournalStore(appCoord.MigrationJournalDirectory);
+            await journalStore.SaveAsync(new InnvtBackupMigrationJournalEntry
+            {
+                MigrationId = "crash-sim-01",
+                Stage = InnvtBackupMigrationStage.Staged,
+                Source = new InnvtBackupEndpoint(InnvtBackupProvider.CustomFolder, conflictResolvedDir, InnvtBackupCadence.Daily, conflictFolder),
+                Target = new InnvtBackupEndpoint(InnvtBackupProvider.CustomFolder, crashTarget, InnvtBackupCadence.Daily, crashTarget),
+                StagingDirectoryPath = orphanStaging,
+                BackupAsideDirectoryPath = orphanAside,
+                Disposition = InnvtBackupOldDestinationDisposition.RemoveAfterVerifiedCommit,
+                UpdatedUtc = DateTimeOffset.UtcNow,
+            }, ct);
+
+            var recoveryReport = await appCoord.RecoverInterruptedBackupMigrationAsync(cancellationToken: ct);
+            Assert.Equal(InnvtBackupMigrationStatus.Succeeded, recoveryReport.Status);
+            Assert.True(recoveryReport.FoundInterruptedMigration);
+            Assert.Equal(InnvtBackupMigrationStage.Staged, recoveryReport.InterruptedStage);
+            Assert.True(recoveryReport.CleanedStagingDirectoriesCount >= 2);
+            Assert.False(Directory.Exists(orphanStaging));
+            Assert.False(Directory.Exists(orphanAside));
+            Assert.True(File.Exists(Path.Combine(crashTarget, "kept-original.dat")));
+            Assert.Null(await journalStore.LoadAsync(ct));
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keyBytes);
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Wave38_OpenSource_Contract_BackupDestinationMigrationCoordinator_Parity()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave38-oss-{Guid.NewGuid():N}");
+        var liveVaultDir = Path.Combine(tempRoot, "vault");
+        var sourceDir = Path.Combine(tempRoot, "local-backups", "Backups");
+        var targetDir = Path.Combine(tempRoot, "custom-oss-dest", "Backups");
+        Directory.CreateDirectory(liveVaultDir);
+        Directory.CreateDirectory(sourceDir);
+        Directory.CreateDirectory(targetDir);
+
+        const string ossPassphrase = "wave38-oss-contract-passphrase";
+        try
+        {
+            var graph = PalmaSampleFamily.CreateDefaultGraph();
+            var dbPath = Path.Combine(liveVaultDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName);
+            var vault = new PalmaVaultStore(dbPath, ossPassphrase);
+            await vault.InitializeAsync(ct);
+            await vault.UpsertMemberAsync(graph.Members[0], ct);
+
+            var adapter = PalmaContractBackupSnapshotTransferAdapter.FromPassphrase(ossPassphrase, () => graph);
+            var keyFp = adapter.ComputeActiveKeyFingerprintSha256();
+            var journal = new FileContractBackupMigrationJournalStore(Path.Combine(tempRoot, "state"), "oss-backup-migration-journal.v1.json");
+            using var coordinator = new InnvtContractBackupDestinationMigrationCoordinator(
+                adapter,
+                journal,
+                FileSystemContractBackupDestinationProbe.Instance);
+
+            InnvtContractBackupEndpoint? committedEndpoint = null;
+            var request = new InnvtContractBackupMigrationRequest
+            {
+                AppId = PalmaOnboardingBackupCoordinator.CanonicalBackupIdentity.ApplicationId,
+                AppVersion = PalmaOnboardingBackupCoordinator.CurrentAppVersion,
+                DatabaseSchemaVersion = PalmaVaultStore.CurrentSchemaVersion,
+                KeyFingerprintSha256 = keyFp,
+                LiveVaultDirectory = liveVaultDir,
+                Source = new InnvtContractBackupEndpoint(InnvtContractBackupProvider.LocalOnly, sourceDir, InnvtContractBackupCadence.Daily),
+                Target = new InnvtContractBackupEndpoint(InnvtContractBackupProvider.CustomFolder, targetDir, InnvtContractBackupCadence.Weekly, targetDir),
+                OldDisposition = InnvtContractBackupOldDestinationDisposition.KeepOldCopy,
+                CommitPreferenceAsync = (ep, _) =>
+                {
+                    committedEndpoint = ep;
+                    return Task.CompletedTask;
+                },
+            };
+
+            var result = await coordinator.MigrateAsync(request, cancellationToken: ct);
+            Assert.Equal(InnvtContractBackupMigrationStatus.Succeeded, result.Status);
+            Assert.NotNull(committedEndpoint);
+            Assert.Equal(InnvtContractBackupProvider.CustomFolder, committedEndpoint!.Provider);
+            Assert.True(File.Exists(Path.Combine(targetDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName)));
+            Assert.True(File.Exists(Path.Combine(targetDir, InnvtContractBackupArchiveManifest.FileName)));
+            Assert.False(File.Exists(Path.Combine(targetDir, PalmaSqlCipherBackupEngine.VaultDatabaseFileName + "-wal")));
+
+            // Conflict prompt detected on second write into occupied targetDir
+            var conflictReq = request with
+            {
+                Source = new InnvtContractBackupEndpoint(InnvtContractBackupProvider.LocalOnly, sourceDir, InnvtContractBackupCadence.Daily),
+                Target = new InnvtContractBackupEndpoint(InnvtContractBackupProvider.CustomFolder, targetDir, InnvtContractBackupCadence.Weekly, targetDir),
+                ConflictResolution = InnvtContractBackupTargetConflictResolution.Prompt,
+            };
+            var conflictResult = await coordinator.MigrateAsync(conflictReq, cancellationToken: ct);
+            Assert.Equal(InnvtContractBackupMigrationStatus.TargetBackupConflict, conflictResult.Status);
+            Assert.NotNull(conflictResult.Conflict);
+            Assert.True(conflictResult.Conflict!.IsVerifiedIntact);
+            Assert.True(conflictResult.Conflict.KeyFingerprintMatches);
+
+            // Recovery pass with persisted interrupted journal cleans orphaned staging cleanly
+            var orphan = Path.Combine(targetDir, ".innvt-migration-staging-oss-orphan");
+            Directory.CreateDirectory(orphan);
+            await journal.SaveAsync(new InnvtContractBackupMigrationJournalEntry
+            {
+                MigrationId = "oss-crash-01",
+                Stage = InnvtContractBackupMigrationStage.Staged,
+                Source = new InnvtContractBackupEndpoint(InnvtContractBackupProvider.LocalOnly, sourceDir, InnvtContractBackupCadence.Daily),
+                Target = new InnvtContractBackupEndpoint(InnvtContractBackupProvider.CustomFolder, targetDir, InnvtContractBackupCadence.Weekly, targetDir),
+                StagingDirectoryPath = orphan,
+                Disposition = InnvtContractBackupOldDestinationDisposition.KeepOldCopy,
+                UpdatedUtc = DateTimeOffset.UtcNow,
+            }, ct);
+            var recovery = await coordinator.RecoverInterruptedMigrationAsync(ct);
+            Assert.Equal(InnvtContractBackupMigrationStatus.Succeeded, recovery.Status);
+            Assert.True(recovery.FoundInterruptedMigration);
+            Assert.True(recovery.CleanedStagingDirectoriesCount >= 1);
+            Assert.False(Directory.Exists(orphan));
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

@@ -623,4 +623,161 @@ public sealed class PalmaSpatialShellTests
                 Directory.Delete(tempRoot, recursive: true);
         }
     }
+
+    [Fact]
+    public void Wave38_And_Wave38_1_SplitBackFooter_SettingsBackupMigration_ConflictSheet_And_TilingSafeWindow()
+    {
+        HeadlessAvaloniaHarness.EnsureInitialized();
+
+        var outDir = ResolveArtifactsParityDir();
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"palma-wave38-ui-{Guid.NewGuid():N}");
+        var stateDir = Path.Combine(tempRoot, "state");
+        var localBackupRoot = Path.Combine(tempRoot, "local-backups");
+        var liveVaultDir = Path.Combine(tempRoot, "vault");
+
+        try
+        {
+            var coordinator = PalmaOnboardingBackupCoordinator.CreateForDirectory(
+                stateDir,
+                localBackupRoot,
+                liveVaultDirectory: liveVaultDir);
+            var vm = new PalmaShellViewModel(coordinator, evaluateStartupGate: true);
+            var view = new MainShellView { DataContext = vm };
+
+            // 1. Wave 38 Pillar A: Onboarding Step 2 (Backup) & Step 3 (Quick Start) inherit balanced
+            //    96x40 chevron-left Back split footer with zero cramped overrides!
+            Assert.Equal(InnvtStartupStage.FirstTimeOnboarding, vm.ActiveStartupStage);
+            view.OnboardingHost.CurrentStep = InnvtOnboardingStep.Backup;
+
+            var backupBackBtn = view.OnboardingHost.GetLogicalDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(b => string.Equals(b.Name, "PART_BackupBackButton", StringComparison.Ordinal));
+            Assert.NotNull(backupBackBtn);
+            Assert.True(backupBackBtn!.MinWidth >= 96d, $"Expected PART_BackupBackButton MinWidth >= 96, got {backupBackBtn.MinWidth}");
+            Assert.True(backupBackBtn.MinHeight >= 40d, $"Expected PART_BackupBackButton MinHeight >= 40, got {backupBackBtn.MinHeight}");
+            var backupBackIcon = backupBackBtn.GetLogicalDescendants()
+                .OfType<IconView>()
+                .FirstOrDefault(i => string.Equals(i.IconId, "chevron-left", StringComparison.Ordinal));
+            Assert.NotNull(backupBackIcon);
+
+            using (var step2Bmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "17-wave38-onboarding-backup-split-footer-dark-2x.png")))
+            {
+                Assert.Equal(2560, step2Bmp.Width);
+                AssertNonBlankVisual(step2Bmp, "Wave 38 Onboarding Step 2 Balanced Back Split Footer Dark");
+            }
+
+            view.OnboardingHost.CurrentStep = InnvtOnboardingStep.ProductQuickStart;
+            var quickStartBackBtn = view.OnboardingHost.GetLogicalDescendants()
+                .OfType<Button>()
+                .FirstOrDefault(b => string.Equals(b.Name, "PART_QuickStartBackButton", StringComparison.Ordinal));
+            Assert.NotNull(quickStartBackBtn);
+            Assert.True(quickStartBackBtn!.MinWidth >= 96d);
+            Assert.True(quickStartBackBtn.MinHeight >= 40d);
+            Assert.NotNull(quickStartBackBtn.GetLogicalDescendants()
+                .OfType<IconView>()
+                .FirstOrDefault(i => string.Equals(i.IconId, "chevron-left", StringComparison.Ordinal)));
+
+            // 2. Wave 38 Pillar B: Live Settings InnvtBackupDestinationSettingsView + destination picker + 3-way conflict sheet
+            vm.CompleteFirstRunOnboardingCommand.Execute(new InnvtOnboardingCompletionArgs(
+                InnvtBackupProvider.LocalOnly, null, InnvtBackupCadence.Daily, TermsAccepted: true));
+            Assert.Equal(InnvtStartupStage.Workspace, vm.ActiveStartupStage);
+
+            vm.OpenBackupSettingsCommand.Execute(null);
+            Assert.True(vm.IsBackupSettingsSheetOpen);
+            vm.IsBackupDestinationPickerOpen = true;
+            vm.PendingBackupProvider = InnvtBackupProvider.CustomFolder;
+            vm.BackupCustomPath = Path.Combine(tempRoot, "family-ssd-archive");
+
+            var settingsView = view.BackupDestinationSettingsView;
+            var settingsButtons = settingsView.GetLogicalDescendants()
+                .OfType<Button>()
+                .Where(b => !string.IsNullOrEmpty(b.Name))
+                .ToDictionary(b => b.Name!, b => b, StringComparer.Ordinal);
+            Assert.True(settingsButtons.ContainsKey("PART_BackupNowButton"));
+            Assert.True(settingsButtons.ContainsKey("PART_ChangeDestinationButton"));
+            Assert.True(settingsButtons.ContainsKey("PART_SettingsTile_LocalOnly"));
+            Assert.True(settingsButtons.ContainsKey("PART_SettingsTile_AppleICloudDrive"));
+            Assert.True(settingsButtons.ContainsKey("PART_SettingsTile_GoogleDrive"));
+            Assert.True(settingsButtons.ContainsKey("PART_SettingsTile_OneDrive"));
+            Assert.True(settingsButtons.ContainsKey("PART_SettingsTile_CustomFolder"));
+            Assert.True(settingsButtons.ContainsKey("PART_ApplyDestinationButton"));
+            Assert.True(settingsButtons.ContainsKey("PART_PickerCancelButton"));
+
+            using (var settingsBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "18-wave38-settings-backup-migration-dark-2x.png")))
+            {
+                Assert.Equal(2560, settingsBmp.Width);
+                AssertNonBlankVisual(settingsBmp, "Wave 38 Settings Backup Destination Picker Dark");
+            }
+
+            // Exercise embedded InnvtBackupMigrationSheet 3-way conflict resolution overlay
+            var conflictManifest = new InnvtBackupArchiveManifest
+            {
+                AppId = "com.palma.app",
+                AppVersion = "0.1.0",
+                DatabaseSchemaVersion = PalmaVaultStore.CurrentSchemaVersion,
+                KeyFingerprintSha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                CreatedUtc = DateTimeOffset.UtcNow.AddHours(-2),
+                Provider = InnvtBackupProvider.AppleICloudDrive,
+                Cadence = InnvtBackupCadence.Daily,
+                Files = [new InnvtBackupFileDigest("palma-family.db", 262_144, "abcdef0123456789")],
+            };
+            settingsView.MigrationSheet.ConflictInfo = new InnvtBackupConflictInfo(
+                TargetDirectoryPath: Path.Combine(tempRoot, "icloud-palma-backups"),
+                HasManifest: true,
+                Manifest: conflictManifest,
+                IsVerifiedIntact: true,
+                KeyFingerprintMatches: true,
+                TotalSizeBytes: 262_144,
+                ArtifactCount: 2,
+                SummaryDescription: "Encrypted backup v0.1.0 saved 2 hours ago (256 KB, verified)");
+            settingsView.MigrationSheet.Mode = InnvtBackupMigrationSheetMode.ConflictResolution;
+            settingsView.MigrationSheet.IsOpen = true;
+
+            var conflictButtons = settingsView.MigrationSheet.GetLogicalDescendants()
+                .OfType<Button>()
+                .Where(b => !string.IsNullOrEmpty(b.Name))
+                .ToDictionary(b => b.Name!, b => b, StringComparer.Ordinal);
+            Assert.True(conflictButtons.ContainsKey("PART_ConflictOverwriteButton"));
+            Assert.True(conflictButtons.ContainsKey("PART_ConflictRestoreButton"));
+            Assert.True(conflictButtons.ContainsKey("PART_ConflictCancelButton"));
+
+            using (var conflictBmp = HeadlessAvaloniaHarness.RenderRetina2xToPng(
+                view, 1280, 800, ThemeVariant.Dark, Path.Combine(outDir, "19-wave38-settings-backup-conflict-sheet-dark-2x.png")))
+            {
+                Assert.Equal(2560, conflictBmp.Width);
+                AssertNonBlankVisual(conflictBmp, "Wave 38 Settings Backup Conflict Resolution Sheet Dark");
+            }
+
+            settingsView.MigrationSheet.IsOpen = false;
+            vm.CloseActiveOverlayCommand.Execute(null);
+
+            // 3. Wave 38.1: Tiling-safe MainWindow defaults (MinWidth <= 480, MinHeight <= 480) & public InnvtOverlayDragHelper
+            Assert.Equal("PART_WindowDragStrip", view.BackupSettingsDragStripControl.Name);
+            Assert.Equal("PART_WindowDragStrip", view.TermsOverlayDragStripControl.Name);
+
+            var mainWindow = new MainWindow(vm);
+            try
+            {
+                Assert.True(mainWindow.CanResize);
+                Assert.True(mainWindow.MinWidth <= InnvtWindowChrome.DefaultTilingSafeMinWidth,
+                    $"Expected tiling-safe MinWidth <= {InnvtWindowChrome.DefaultTilingSafeMinWidth}, got {mainWindow.MinWidth}");
+                Assert.True(mainWindow.MinHeight <= InnvtWindowChrome.DefaultTilingSafeMinHeight,
+                    $"Expected tiling-safe MinHeight <= {InnvtWindowChrome.DefaultTilingSafeMinHeight}, got {mainWindow.MinHeight}");
+                Assert.Equal(1280d, mainWindow.Width);
+                Assert.Equal(800d, mainWindow.Height);
+            }
+            finally
+            {
+                mainWindow.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(tempRoot))
+                Directory.Delete(tempRoot, recursive: true);
+        }
+    }
 }

@@ -108,9 +108,9 @@
 
           <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
             <Button Classes="primary compact"
-                    Content="Change Backup Destination"
+                    Content="Manage Backup Destination"
                     Command="{Binding OpenBackupSettingsCommand}"
-                    AutomationProperties.Name="Open Encrypted Backup Destination Selector" />
+                    AutomationProperties.Name="Open Live Encrypted Backup Destination Settings and Safe Migration" />
             <Button Classes="subtle compact"
                     Content="Run Encrypted PQC Backup (INNVTKE1)"
                     Command="{Binding CreatePqcBackupSnapshotCommand}"
