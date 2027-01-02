@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Copyright 2026 Palma / Innvt contributors.
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
 using Innvt.Framework.Abstractions.Lifecycle;
 using Innvt.Framework.Abstractions.Onboarding;
 using Innvt.Framework.Avalonia.Controls;
@@ -573,6 +575,47 @@ public sealed class PalmaSpatialShellTests
             vm.CloseTermsDialogCommand.Execute(null);
             Assert.False(vm.IsTermsDialogOpen);
             Assert.False(vm.IsSettingsFullTermsDocumentVisible);
+
+            // 5. Wave 37.1 Regression Guard: post-Show() live IsReducedMotion toggle (true -> false -> true)
+            //    must NEVER throw ControlTheme hot-swap InvalidOperationException on a mounted Window!
+            var liveWindow = new Window
+            {
+                Width = 1280,
+                Height = 800,
+                RequestedThemeVariant = ThemeVariant.Dark,
+                Content = view,
+            };
+            try
+            {
+                liveWindow.Show();
+                liveWindow.Measure(new Size(1280, 800));
+                liveWindow.Arrange(new Rect(0, 0, 1280, 800));
+                Dispatcher.UIThread.RunJobs();
+
+                view.OnboardingHost.IsReducedMotion = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(agreementCard.IsReducedMotion);
+
+                view.OnboardingHost.IsReducedMotion = false;
+                Dispatcher.UIThread.RunJobs();
+                Assert.False(agreementCard.IsReducedMotion);
+
+                view.OnboardingHost.IsReducedMotion = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(agreementCard.IsReducedMotion);
+
+                agreementCard.IsExpanded = false;
+                Dispatcher.UIThread.RunJobs();
+                agreementCard.IsExpanded = true;
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(agreementCard.IsExpanded);
+            }
+            finally
+            {
+                liveWindow.Content = null;
+                liveWindow.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
         }
         finally
         {
